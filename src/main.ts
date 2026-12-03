@@ -228,7 +228,11 @@ async function share() {
 function action(value: Action) {
   switch (value) {
     case 'continue': continueGame(); break
-    case 'journey': if (journey.stars.every(stars => stars > 0)) library.open('stages'); else launchJourney(); break
+    case 'journey':
+      if (liveStore.mode === 'journey') continueGame()
+      else if (journey.stars.every(stars => stars > 0)) library.open('stages')
+      else launchJourney()
+      break
     case 'play': start('normal'); break
     case 'daily': start('daily'); break
     case 'restart': {

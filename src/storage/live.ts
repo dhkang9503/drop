@@ -17,6 +17,7 @@ export class LiveStore {
   }
 
   get available() { return Boolean(this.live) }
+  get mode() { return this.live?.replay.session.mode }
 
   restore(): { game: Game; live: LiveReplay } | undefined {
     if (!this.live) return
