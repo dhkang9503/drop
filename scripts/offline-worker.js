@@ -1,5 +1,7 @@
 const cacheName = 'BUILD_CACHE'
 const shell = BUILD_SHELL
+// Static hosts can redirect /index.html to /. Cache the direct navigation response.
+const entryPath = '/'
 const assets = new Set(shell.filter(path => path.startsWith('/assets/') || path === '/drop.svg'))
 
 self.addEventListener('install', event => {
@@ -20,10 +22,14 @@ self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate') {
     // Cache only the game entry point. Keep diagnostics and other routes network-owned.
     if (url.pathname !== '/' && url.pathname !== '/index.html') return
-    event.respondWith(fetch(event.request).then(response => {
-      if (response.ok) return response
-      return caches.open(cacheName).then(cache => cache.match('/index.html')).then(entry => entry ?? response)
-    }).catch(async () => (await (await caches.open(cacheName)).match('/index.html')) ?? Response.error()))
+    event.respondWith(fetch(event.request).then(async response => {
+      if (response.ok || response.type === 'opaqueredirect') return response
+      const cache = await caches.open(cacheName)
+      return await cache.match(entryPath) ?? response
+    }).catch(async () => {
+      const cache = await caches.open(cacheName)
+      return await cache.match(entryPath) ?? Response.error()
+    }))
   } else if (assets.has(url.pathname)) {
     event.respondWith(caches.open(cacheName).then(cache => cache.match(url.pathname)).then(entry => entry ?? fetch(event.request)))
   }

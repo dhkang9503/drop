@@ -8,7 +8,7 @@ function offlineApp(): Plugin {
     apply: 'build',
     enforce: 'post',
     generateBundle(_options, bundle) {
-      const shell = ['/', '/index.html', '/drop.svg', ...Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => `/${name}`)]
+      const shell = ['/', '/drop.svg', ...Object.keys(bundle).filter(name => name.startsWith('assets/')).sort().map(name => `/${name}`)]
       const worker = readFileSync(new URL('./scripts/offline-worker.js', import.meta.url), 'utf8')
       const version = createHash('sha256').update(worker).update(shell.join('\n'))
       for (const item of Object.values(bundle)) {
