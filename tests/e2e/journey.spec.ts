@@ -68,7 +68,25 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
       await page.screenshot({ path: info.outputPath('wind-material.png'), scale: 'css' })
       materialCaptured = true
     }
-    await touch.tap()
+    const stageComplete = n % 8 === 0
+    if (stageComplete) {
+      // Observe all short-lived details in one rendered frame, even when the runner is busy.
+      const [reveal] = await Promise.all([
+        page.waitForFunction(() => {
+          const clear = document.querySelector<HTMLElement>('#stage-clear')!
+          if (clear.hidden) return false
+          return {
+            timerHidden: document.querySelector<HTMLElement>('#aim-timer')!.hidden,
+            stars: document.querySelector('#clear-stars')?.textContent,
+            filled: document.querySelectorAll('#stage-dots .filled').length,
+          }
+        }, undefined, { timeout: 8000 }),
+        touch.tap(),
+      ])
+      expect(await reveal.jsonValue()).toEqual({ timerHidden: true, stars: '★★★', filled: 8 })
+      await reveal.dispose()
+      if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
+    } else await touch.tap()
     await touch.score(n)
     // Pixel sampling guides the touch. Replay the committed coordinate to avoid accumulating sampling error.
     const aim = await page.evaluate(final => {
@@ -81,12 +99,7 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
     model.drop()
     model.tick(model.fallDuration + model.cameraMs + .000001)
     expect(model.score).toBe(n)
-    if (n % 8 === 0) {
-      await expect(page.locator('#stage-clear')).toBeVisible()
-      await expect(page.locator('#aim-timer')).toBeHidden()
-      await expect(page.locator('#clear-stars')).toHaveText('★★★')
-      await expect(page.locator('#stage-dots .filled')).toHaveCount(8)
-      if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
+    if (stageComplete) {
       // Let the short reveal finish while retaining the same touch-driven run.
       await expect(page.locator('#stage-clear')).toBeHidden()
       model.tick(STAGE_CLEAR_MS)
