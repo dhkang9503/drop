@@ -1,0 +1,68 @@
+import { scheduleLanding } from '../../src/audio/sound'
+import type { Grade } from '../../src/engine/rules'
+import { Playback, type Replay } from '../../src/replay/replay'
+import { Scene, responsiveScene } from '../../src/render/scene'
+import { View } from '../../src/ui/view'
+import '../../src/ui/style.css'
+import './promo.css'
+
+type SoundCue = { time: number; grade: Grade; streak: number }
+export type Capture = {
+  start: (replay: Replay, title: string) => void;
+  frame: (ms: number, outro: number) => void;
+  audio: (cues: SoundCue[], seconds: number) => Promise<string>;
+}
+
+const view = new View(document.querySelector('#app')!, () => undefined)
+const scene = new Scene(view.canvas)
+responsiveScene(scene, view.stage)
+const badge = document.createElement('div')
+badge.className = 'promo-badge'
+badge.innerHTML = '<span>Autoplay replay</span><strong></strong>'
+view.stage.append(badge)
+const end = document.createElement('div')
+end.className = 'promo-outro'
+end.hidden = true
+end.innerHTML = '<div class="promo-mark"><i></i><i></i><i></i></div><b>DROP</b><span>Web prototype</span>'
+view.stage.append(end)
+let playback: Playback
+const settings = { sound: false, vibration: false }
+
+const capture: Capture = {
+  start(replay, title) {
+    playback = new Playback(replay)
+    badge.querySelector('strong')!.textContent = title
+  },
+  frame(ms, outro) {
+    playback.advance(ms)
+    const game = playback.game
+    scene.draw(game)
+    view.update(game, game.score, game.score, false, settings, false)
+    end.hidden = outro <= 0
+    end.style.opacity = String(Math.min(1, outro * 6))
+    badge.hidden = outro > 0 || game.phase === 'RESULT'
+  },
+  async audio(cues, seconds) {
+    const sampleRate = 48000
+    const frames = Math.ceil(sampleRate * seconds)
+    const audio = new OfflineAudioContext(1, frames, sampleRate)
+    for (const cue of cues) scheduleLanding(audio, cue.grade, cue.streak, cue.time)
+    const mix = (await audio.startRendering()).getChannelData(0)
+    const bytes = new Uint8Array(44 + frames * 2)
+    const header = new DataView(bytes.buffer)
+    const ascii = (at: number, value: string) => Array.from(value).forEach((v, i) => { bytes[at + i] = v.charCodeAt(0) })
+    ascii(0, 'RIFF'); header.setUint32(4, bytes.length - 8, true); ascii(8, 'WAVE')
+    ascii(12, 'fmt '); header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true)
+    header.setUint32(24, sampleRate, true); header.setUint32(28, sampleRate * 2, true)
+    header.setUint16(32, 2, true); header.setUint16(34, 16, true)
+    ascii(36, 'data'); header.setUint32(40, frames * 2, true)
+    for (let i = 0; i < frames; i++) header.setInt16(44 + i * 2, Math.tanh(mix[i] * 1.15) * 32767, true)
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result).split(',')[1])
+      reader.onerror = reject
+      reader.readAsDataURL(new Blob([bytes], { type: 'audio/wav' }))
+    })
+  },
+}
+Object.assign(window, { capture })

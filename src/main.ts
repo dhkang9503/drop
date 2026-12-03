@@ -1,19 +1,21 @@
-import { Feedback, type Settings } from './audio/sound'
+import { Feedback } from './audio/sound'
 import { Game, type Mode } from './engine/game'
 import { dailySeed, utcDay } from './engine/random'
 import { PointerInput } from './input/pointer'
 import { Scene, responsiveScene } from './render/scene'
 import { View, type Action } from './ui/view'
+import { Playback, Recorder } from './replay/replay'
+import { Store } from './storage/store'
 import './ui/style.css'
 
-const game = new Game()
-const settings: Settings = { sound: true, vibration: true }
+let game = new Game()
+let recorder = new Recorder(game.session)
+const store = Store.browser()
+const { settings } = store.profile
 const feedback = new Feedback(settings)
 const view = new View(document.querySelector('#app')!, action)
 const scene = new Scene(view.canvas)
 responsiveScene(scene, view.stage)
-const records = { normal: 0, daily: 0 }
-let tutorial = true
 let since = performance.now()
 let previous = ''
 
@@ -24,10 +26,35 @@ const input = new PointerInput(view.canvas, {
   drop: () => { feedback.unlock(); game.drop() },
 })
 
-game.onDrop = () => { tutorial = false }
-game.onLanding = landing => {
-  records[game.session.mode] = Math.max(records[game.session.mode], game.score)
-  feedback.play(landing.grade, landing.streak)
+function listen() {
+  game.onAim = (x, at) => recorder.aim(x, at)
+  game.onDrop = (x, at) => {
+    recorder.drop(x, at)
+    if (store.profile.tutorial) {
+      store.profile.tutorial = false
+      store.save()
+    }
+  }
+  game.onLanding = landing => {
+    store.confirmed(recorder.confirmed(game))
+    feedback.play(landing.grade, landing.streak)
+  }
+}
+
+function continueGame() {
+  const checkpoint = store.profile.checkpoint
+  if (!checkpoint) return
+  try {
+    game = Playback.restore(checkpoint)
+    recorder = new Recorder(game.session, checkpoint)
+    listen()
+    feedback.unlock()
+    since = performance.now()
+  } catch {
+    store.profile.checkpoint = undefined
+    store.save()
+    start(checkpoint.session.mode)
+  }
 }
 
 function start(mode: Mode) {
@@ -35,7 +62,11 @@ function start(mode: Mode) {
   input.reset()
   const day = mode === 'daily' ? utcDay() : undefined
   const seed = day ? dailySeed(day) : crypto.getRandomValues(new Uint32Array(1))[0]
+  game = new Game()
   game.start({ seed, mode, day })
+  recorder = new Recorder(game.session)
+  listen()
+  store.begin()
   since = performance.now()
 }
 
@@ -62,6 +93,7 @@ async function share() {
 
 function action(value: Action) {
   switch (value) {
+    case 'continue': continueGame(); break
     case 'play': start('normal'); break
     case 'daily': start('daily'); break
     case 'restart': start(game.session.mode); break
@@ -75,8 +107,9 @@ function action(value: Action) {
       settings.sound = !settings.sound
       if (settings.sound) feedback.unlock()
       else feedback.pause()
+      store.save()
       break
-    case 'vibration': settings.vibration = !settings.vibration; break
+    case 'vibration': settings.vibration = !settings.vibration; store.save(); break
   }
 }
 
@@ -94,7 +127,8 @@ function frame(now: number) {
     scene.draw(game, game.phase === 'HOME')
     previous = signature
   }
-  view.update(game, records[game.session.mode], records.normal, tutorial, settings, false)
+  view.update(game, store.bestFor(game.session.mode, game.session.day), store.profile.best,
+    store.profile.tutorial, settings, Boolean(store.profile.checkpoint))
   requestAnimationFrame(frame)
 }
 
