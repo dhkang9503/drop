@@ -12,8 +12,15 @@ export class TouchGame {
   }
 
   async stagePoint(x: number, y: number): Promise<Point> {
+    return (await this.stagePoints())(x, y)
+  }
+
+  private async stagePoints() {
     const box = (await this.page.locator('canvas.scene').boundingBox())!
-    return { x: box.x + x * box.width / WIDTH, y: box.y + y * box.height / HEIGHT }
+    return (x: number, y: number): Point => ({
+      x: box.x + x * box.width / WIDTH,
+      y: box.y + y * box.height / HEIGHT,
+    })
   }
 
   async event(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: Point[] = []) {
@@ -31,9 +38,10 @@ export class TouchGame {
   async swipe(dx: number, dy = 0) {
     const x = dx < 0 ? 345 : 15
     const y = dy < 0 ? 402 : 290
-    await this.event('touchStart', [await this.stagePoint(x, y)])
+    const point = await this.stagePoints()
+    await this.event('touchStart', [point(x, y)])
     for (const step of [.35, .65, 1]) {
-      await this.event('touchMove', [await this.stagePoint(x + dx * step, y + dy * step)])
+      await this.event('touchMove', [point(x + dx * step, y + dy * step)])
     }
     await this.event('touchEnd')
   }
@@ -69,17 +77,24 @@ export class TouchGame {
   }
 
   async aim(n: number, x: number, weight?: Weight) {
-    await expect.poll(() => this.aimX(n, weight)).not.toBeNull()
-    const dx = x - (await this.aimX(n, weight))!
+    let current: number | null = null
+    const sample = async () => {
+      current = await this.aimX(n, weight)
+      return current
+    }
+    await expect.poll(sample, { message: `Block ${n} is visible before aiming` }).not.toBeNull()
+    const dx = x - current!
     if (Math.abs(dx) >= 24) await this.swipe(dx)
     else if (Math.abs(dx) > 1.5) {
       // Give Chromium's synthetic touch stream enough distance and measure the actual intermediate position.
       const shift = x > 180 ? -52 : 52
       await this.swipe(shift)
-      await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeGreaterThan(24)
-      await this.swipe(x - (await this.aimX(n, weight))!)
+      await expect.poll(async () => Math.abs((await sample() ?? x) - x)).toBeGreaterThan(24)
+      await this.swipe(x - current!)
     }
-    await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeLessThan(1.6)
+    await expect.poll(async () => Math.abs((await sample() ?? Infinity) - x), {
+      message: `Block ${n} is aligned after the swipe`,
+    }).toBeLessThan(1.6)
   }
 
   async score(n: number) {
