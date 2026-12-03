@@ -5,7 +5,7 @@ export const RULE_VERSION = 2
 const EPSILON = 1e-9
 
 export type Grade = 'PERFECT' | 'GREAT' | 'OK' | 'FAIL'
-export type RuleVersion = 1 | 2
+export type RuleVersion = 1 | 2 | 3
 export type Size = 'normal' | 'narrow' | 'wide'
 export type Weight = 'normal' | 'heavy' | 'light'
 export type Flight = { gravity: number; duration: number; wind: number; inertial: boolean; weight: Weight }

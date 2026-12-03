@@ -1,14 +1,15 @@
 import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
+import { type Choice, JOURNEY_RULES, STAGE_CLEAR_MS } from '../engine/journey'
 import { randomAt } from '../engine/random'
 import { type Rules, DEFAULT_RULES, WIDTH, aimInBounds, clamp, keepInBounds, landingWindow, overlapFor, zoneFor } from '../engine/rules'
 import { type Replay, Recorder, stats } from '../replay/replay'
 
 export type Bot = 'perfect' | 'skilled' | 'casual' | 'edge' | 'fail' | 'random' | 'left-edge' | 'right-edge'
-  | 'wind-exact' | 'wind-direction' | 'wind-inexact' | 'special'
+  | 'sculpt' | 'wind-exact' | 'wind-direction' | 'wind-inexact' | 'special'
 export type Accuracy = { sigma: number; lapse: number; outlier: number }
 type Options = {
   bot: Bot; seed: number; limit: number; failAt?: number; rules?: Readonly<Rules>;
-  accuracy?: Accuracy; record?: boolean; observe?: boolean; frameSteps?: readonly number[]; best?: number; thinkMs?: number;
+  journey?: boolean; choice?: Choice; accuracy?: Accuracy; record?: boolean; observe?: boolean; frameSteps?: readonly number[]; best?: number; thinkMs?: number;
 }
 
 export const ACCURACY = {
@@ -17,7 +18,7 @@ export const ACCURACY = {
   skilled: { sigma: 5.5, lapse: .008, outlier: 45 },
 } satisfies Record<string, Accuracy>
 
-function errorFor(seed: number, n: number, model: Accuracy) {
+export function errorFor(seed: number, n: number, model: Accuracy) {
   const a = randomAt(seed, n * 4)
   const b = randomAt(seed, n * 4 + 1)
   if (a < model.lapse) return (b * 2 - 1) * model.outlier
@@ -45,6 +46,11 @@ function target(game: Game, options: Options) {
     return block.width / 2 + randomAt(options.seed ^ 17362, block.n) * (WIDTH - block.width)
   }
   if (top && options.failAt === game.score) return top.x > WIDTH / 2 ? 0 : WIDTH
+  if (top && options.bot === 'sculpt') {
+    const [left, right] = landingWindow(top, block.width, overlapFor(block.n, game.rules))
+    const span = Math.sin(block.n * .19) > 0 ? right - top.x : left - top.x
+    return clamp(top.x + span * .34, left + .02, right - .02) - (block.flight?.wind ?? 0)
+  }
   if (top && options.bot === 'edge') {
     const minimum = overlapFor(block.n, game.rules)
     const offset = (top.width + block.width) / 2 - (minimum + .012) * block.width
@@ -65,7 +71,7 @@ function target(game: Game, options: Options) {
   const error = errorFor(options.seed ^ 0x93cdc232, block.n, accuracy)
   if (options.bot === 'wind-direction') {
     const estimates = [0, 0, 8, 13, 12, 15]
-    return exact + wind - Math.sign(wind) * estimates[zoneFor(block.n)] + error
+    return exact + wind - Math.sign(wind) * estimates[game.isJourney ? game.zone : zoneFor(block.n)] + error
   }
   if (options.bot === 'wind-inexact') {
     const factor = .35 + .90 * randomAt(options.seed ^ 0xa171724, block.n)
@@ -77,8 +83,8 @@ function target(game: Game, options: Options) {
 }
 
 export function playBot(options: Options): { game: Game; replay?: Replay; events: Landing[] } {
-  const game = new Game(options.rules ?? DEFAULT_RULES)
-  const session = { seed: options.seed >>> 0, mode: 'normal' as const, best: options.best }
+  const game = new Game(options.rules ?? (options.journey ? JOURNEY_RULES : DEFAULT_RULES))
+  const session = { seed: options.seed >>> 0, mode: options.journey ? 'journey' as const : 'normal' as const, best: options.best }
   const events: Landing[] = []
   const recorder = options.record ? new Recorder(session) : undefined
   let replay: Replay | undefined
@@ -87,13 +93,20 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
   if (recorder) {
     game.onAim = (x, at) => recorder.aim(x, at)
     game.onDrop = (x, at) => recorder.drop(x, at)
+    game.onGate = (kind, at) => recorder.gate(kind, at)
   }
   if (recorder || options.observe) game.onLanding = landing => {
     events.push(landing)
     replay = recorder?.confirmed(game)
   }
 
-  while (game.phase === 'AIMING' && (game.score < options.limit || game.score === options.failAt)) {
+  while ((game.score < options.limit || game.score === options.failAt) && game.phase !== 'RESULT') {
+    if (game.phase === 'STAGE_CLEAR') game.tick(STAGE_CLEAR_MS)
+    if (game.phase === 'CHOOSING') {
+      game.tick(recorder ? 380 : 0)
+      game.choose(options.choice ?? 'large')
+    }
+    if (game.phase !== 'AIMING') break
     const block = game.active!
     const aim = aimInBounds(target(game, options), block.width, game.rules)
     const start = block.x
@@ -120,6 +133,7 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
       break
     }
   }
+  if (game.phase === 'STAGE_CLEAR') game.tick(STAGE_CLEAR_MS)
   if (replay) replay.result = stats(game)
   return { game, replay, events }
 }

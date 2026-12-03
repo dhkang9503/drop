@@ -15,7 +15,7 @@ test('each screen edge misses and the old run stays archived', async ({ page }) 
   await expect(page.locator('#home-best')).toHaveText('0')
   const touch = await TouchGame.attach(page)
   for (const direction of [-1, 1]) {
-    await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+    await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
     await expect.poll(() => touch.aimX(1)).not.toBeNull()
     await touch.swipe(330 * direction)
     await touch.swipe(100 * direction)
@@ -31,7 +31,7 @@ test('each screen edge misses and the old run stays archived', async ({ page }) 
 test('record approach and crossing respond to real touch placements', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('drop.profile.v2', JSON.stringify({ version: 2, best: 10, tutorial: false })))
   await page.goto('/')
-  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   const touch = await TouchGame.attach(page)
   for (let n = 1; n <= 11; n++) {
     await touch.place(n, 180)
@@ -49,4 +49,7 @@ test('a continuous Daily touch run reaches the galaxy', async ({ page }, info) =
     }
   })
   await page.screenshot({ path: info.outputPath('galaxy-result.png'), scale: 'css' })
+  await page.getByRole('button', { name: '탑 확대' }).tap()
+  await expect(page.getByRole('slider', { name: '확대된 탑의 높이' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('galaxy-result-detail.png'), scale: 'css' })
 })

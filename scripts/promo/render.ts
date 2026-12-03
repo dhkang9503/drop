@@ -29,10 +29,20 @@ const presets = [
     ko: '연속 PERFECT와 착지 ASMR', en: 'Perfect streak and landing ASMR' },
   { id: 'edge-and-fall', bot: 'edge', count: 11, finish: true, seconds: 17, title: 'On the edge',
     ko: '아슬아슬한 착지, 그리고 한 번의 실패', en: 'Close calls and one missed landing' },
+  { id: 'journey-orbit', journey: true, bot: 'perfect', count: 48, finish: false, seconds: 20, title: 'The journey to Milky Way',
+    ko: '여정 · 지상에서 은하까지', en: 'Journey from Sunset to Milky Way' },
+  { id: 'journey-aurora', journey: true, bot: 'perfect', count: 32, finish: false, focus: 25, requireSpecial: true, seconds: 16, title: 'Under the aurora',
+    ko: '오로라 아래에서 블록 쌓기', en: 'Stacking blocks under the aurora' },
+  { id: 'journey-earth', journey: true, bot: 'perfect', count: 40, finish: false, focus: 33, seconds: 16, title: 'Above the pale blue dot',
+    ko: '푸른 지구가 보이는 우주', en: 'Stacking above the pale blue dot' },
+  { id: 'journey-gallery', journey: false, gallery: true, bot: 'sculpt', count: 48, finish: true, focus: 35, seconds: 17,
+    title: 'A tower worth keeping', ko: '굽이치는 탑을 갤러리에', en: 'A winding tower for the gallery' },
+  { id: 'journey-unlock', journey: true, bot: 'perfect', count: 8, finish: false, seconds: 14, title: 'Discover Sunset',
+    ko: '연속 PERFECT로 첫 풍경 발견', en: 'A Perfect streak unlocks the Sunset postcard' },
 ] satisfies readonly Preset[]
 type Preset = {
   id: string; bot: Bot; count: number; finish: boolean; seconds: number; title: string; ko: string; en: string;
-  focus?: number; minWind?: number; requireSpecial?: boolean; best?: number;
+  focus?: number; minWind?: number; requireSpecial?: boolean; best?: number; journey?: boolean; gallery?: boolean;
 }
 type Anchor = { game: number; video: number }
 type CaptureWindow = typeof window & { capture: Capture }
@@ -40,6 +50,20 @@ type CaptureWindow = typeof window & { capture: Capture }
 function timeline(preset: Preset, replay: Replay, lastAt: number): Anchor[] {
   const total = (preset.seconds - OUTRO) * 1000
   const final = lastAt + (replay.result.failed ? FAILURE_RESOLVE_MS + RESULT_CAMERA_MS : CAMERA_MS)
+  if (preset.id === 'journey-orbit') {
+    return [
+      { game: 0, video: 0 },
+      ...[7, 15, 23, 31, 39, 47].map((drop, index) =>
+        ({ game: replay.drops[drop].at, video: 1600 + index * 2940 })),
+      { game: final + 950, video: total - 680 },
+      { game: final + 1400, video: total },
+    ]
+  }
+  if (preset.id === 'journey-unlock') return [
+    { game: 0, video: 0 },
+    { game: lastAt, video: total - 1600 },
+    { game: final + 1190, video: total },
+  ]
   if (preset.id === 'orbit') {
     return [
       { game: 0, video: 0 },
@@ -61,7 +85,7 @@ function timeline(preset: Preset, replay: Replay, lastAt: number): Anchor[] {
     { game: final, video: total - 1600 },
     { game: final + 1, video: total },
   ]
-  return [...lead, { game: final + 750, video: total }]
+  return [...lead, { game: final + (preset.journey ? 1180 : 750), video: total }]
 }
 
 function interpolate(anchors: Anchor[], value: number, from: keyof Anchor, to: keyof Anchor) {
@@ -76,7 +100,7 @@ function interpolate(anchors: Anchor[], value: number, from: keyof Anchor, to: k
 async function render(browser: Browser, base: string, preset: Preset) {
   const candidates = Array.from({ length: 32 }, (_, i) => playBot({
     seed: seedFrom(`promo-v2/${preset.id}/${i}`), bot: preset.bot, limit: preset.count,
-    best: preset.best, failAt: preset.finish ? preset.count : undefined, record: true,
+    best: preset.best, journey: preset.journey, failAt: preset.finish ? preset.count : undefined, record: true,
   }))
   const focus = preset.focus ?? 1
   const windInFocus = (events: typeof candidates[number]['events']) =>
@@ -94,7 +118,8 @@ async function render(browser: Browser, base: string, preset: Preset) {
   for (const event of events) {
     const time = interpolate(anchors, event.at, 'game', 'video') / 1000
     if (time - (cues.at(-1)?.time ?? -1) > .13 || event.grade === 'FAIL') {
-      cues.push({ time, grade: event.grade, streak: event.streak, zoneUp: event.zoneUp, newRecord: event.newRecord })
+      cues.push({ time, grade: event.grade, streak: event.streak, zoneUp: event.zoneUp, newRecord: event.newRecord, weight: event.block.flight?.weight,
+        stars: preset.journey && event.block.n % 8 === 0 ? 3 : undefined })
     }
   }
 
@@ -122,12 +147,17 @@ async function render(browser: Browser, base: string, preset: Preset) {
     void done.catch(() => undefined)
     try {
       const end = preset.seconds - OUTRO
+      let gallery = false
       for (let n = 0; n < preset.seconds * FPS; n++) {
         const time = n / FPS
         const ms = interpolate(anchors, Math.min(end, time) * 1000, 'video', 'game')
         await page.evaluate(({ ms, outro }) => (window as CaptureWindow).capture.frame(ms, outro), {
           ms, outro: (time - end + 1 / FPS) / OUTRO,
         })
+        if (preset.gallery && !gallery && time > end - 1.15) {
+          await page.evaluate(() => (window as CaptureWindow).capture.gallery())
+          gallery = true
+        }
         const image = await page.screenshot({ type: 'jpeg', quality: 90, animations: 'disabled' })
         if (!ffmpeg.stdin.write(image)) await Promise.race([once(ffmpeg.stdin, 'drain'), done])
         if (n % (3 * FPS) === 0) console.log(`${preset.id} ${n}/${preset.seconds * FPS}`)
@@ -156,7 +186,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
 
 await Promise.all([mkdir(output, { recursive: true }), mkdir(temp, { recursive: true })])
 const wanted = process.argv.slice(2)
-const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : ['orbit', 'wind-edge', 'special-combo', 'record-miss'].includes(preset.id))
+const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : preset.id.startsWith('journey-'))
 if (!selected.length || wanted.some(id => !presets.find(p => p.id === id))) throw new Error(`Unknown promo clip. Use ${presets.map(p => p.id).join(', ')}`)
 const server = await createServer({ server: { host: '127.0.0.1', port: 4175, strictPort: true } })
 await server.listen()

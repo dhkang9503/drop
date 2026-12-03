@@ -2,6 +2,7 @@ import { randomAt } from './random'
 import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, fallMs, GRAVITY,
   landingWindow, overlapFor, WIDTH, widthFor, ZONES, zoneFor } from './rules'
 
+type WindProfile = readonly [low: number, high: number, chance: number]
 const WIND = [
   [0, 0, 0], [0, 0, 0], [6, 16, .4], [12, 24, .65], [8, 24, .6], [12, 30, .8],
 ] as const
@@ -17,18 +18,27 @@ export function blockPlan(seed: number, n: number, under: Block | undefined, rul
   const sizeRoll = randomAt(seed, n * 8 + 1)
   const size: Size = zone === 0 || (zone === 1 && step === 0) ? 'normal'
     : sizeRoll < .65 ? 'normal' : sizeRoll < .85 ? 'narrow' : 'wide'
-  const cap = under ? Math.min(under.width * 1.1, under.width / minimum) : WIDTH
-  const scaled = widthFor(n, rules) * SIZES[size]
-  const width = Math.max(24, Math.min(Math.round(scaled * 10), Math.floor((cap + 1e-9) * 10)) / 10)
+  const width = sizedWidth(widthFor(n, rules) * SIZES[size], under, minimum)
   const roll = randomAt(seed, n * 8 + 2)
   const weight: Weight = weightOverride ?? (zone < 3 || step === 0 ? 'normal'
     : roll < .7 ? 'normal' : roll < .85 ? 'heavy' : 'light')
+  const flight = planFlight(seed, n, under, width, minimum, zone, step, weight, n === ZONES[2].start)
+  return { width, size, flight }
+}
+
+export function sizedWidth(scaled: number, under: Block | undefined, minimum: number) {
+  const cap = under ? Math.min(under.width * 1.1, under.width / minimum) : WIDTH
+  return Math.max(24, Math.min(Math.round(scaled * 10), Math.floor((cap + 1e-9) * 10)) / 10)
+}
+
+export function planFlight(seed: number, n: number, under: Block | undefined, width: number, minimum: number,
+  zone: number, step: number, weight: Weight, showWind: boolean, profile: WindProfile = WIND[zone]): Flight {
   const inertial = zone >= 4
   const distance = distanceFor(n)
   const gravity = Math.max(GRAVITIES[weight] * (inertial ? .7 : 1), 2 * distance / MAX_FLIGHT_SECONDS ** 2)
-  const [low, high, chance] = WIND[zone]
+  const [low, high, chance] = profile
   let wind = 0
-  if (n === ZONES[2].start || randomAt(seed, n * 8 + 3) < chance) {
+  if (showWind || randomAt(seed, n * 8 + 3) < chance) {
     // Ramp the range over the first four blocks of each new wind environment.
     const magnitude = (low + (high - low) * Math.min(1, step / 4) * randomAt(seed, n * 8 + 4)) * RESPONSE[weight]
     const sign = randomAt(seed, n * 8 + 5) < .5 ? -1 : 1
@@ -36,6 +46,5 @@ export function blockPlan(seed: number, n: number, under: Block | undefined, rul
     const bound = width * .6
     wind = clamp(sign * Math.min(bound, magnitude), Math.max(-bound, left - WIDTH), Math.min(bound, right))
   }
-  const flight: Flight = { gravity, duration: fallMs(distance, gravity), wind, inertial, weight }
-  return { width, size, flight }
+  return { gravity, duration: fallMs(distance, gravity), wind, inertial, weight }
 }
