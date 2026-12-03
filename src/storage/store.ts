@@ -1,9 +1,10 @@
 import type { Settings } from '../audio/sound'
 import { utcDay } from '../engine/random'
+import { RULE_VERSION, zoneFor } from '../engine/rules'
 import { type Replay, validReplay } from '../replay/replay'
 
-const KEY = 'drop.profile'
-const VERSION = 1
+const KEY = 'drop.profile.v2'
+const LEGACY_KEY = 'drop.profile'
 const DAY_MS = 86_400_000
 type Driver = Pick<Storage, 'getItem' | 'setItem'>
 export type Profile = {
@@ -13,13 +14,15 @@ export type Profile = {
   daily: Record<string, number>
   plays: number
   tutorial: boolean
+  zoneRecord: number
   checkpoint?: Replay
   recent?: Replay
   bestReplay?: Replay
 }
+export type LegacyRecord = { best: number; daily: Record<string, number>; checkpoint?: Replay }
 
 const defaults = (): Profile => ({
-  version: VERSION, settings: { sound: true, vibration: true }, best: 0, daily: {}, plays: 0, tutorial: true,
+  version: RULE_VERSION, settings: { sound: true, vibration: true }, best: 0, daily: {}, plays: 0, tutorial: true, zoneRecord: 0,
 })
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0
@@ -37,33 +40,51 @@ function last30(entries: unknown, today: string) {
   return kept
 }
 
-function read(driver: Driver | undefined, today: string) {
-  const profile = defaults()
+function load(driver: Driver | undefined, key: string): Record<string, unknown> | undefined {
   try {
-    const input: unknown = JSON.parse(driver?.getItem(KEY) ?? 'null')
-    // The migration accepts a legacy muted preference and preserves score counters.
-    if (!record(input) || (input.version !== VERSION && input.version !== 0)) return profile
-    if (record(input.settings)) {
-      if (typeof input.settings.sound === 'boolean') profile.settings.sound = input.settings.sound
-      else if (input.version === 0 && typeof input.settings.muted === 'boolean') profile.settings.sound = !input.settings.muted
-      if (typeof input.settings.vibration === 'boolean') profile.settings.vibration = input.settings.vibration
-    }
-    profile.best = count(input.best)
-    profile.plays = count(input.plays)
-    profile.tutorial = typeof input.tutorial === 'boolean' ? input.tutorial : profile.plays === 0
-    profile.daily = last30(input.daily, today)
-    if (validReplay(input.checkpoint) && !input.checkpoint.result.failed) profile.checkpoint = input.checkpoint
-    if (validReplay(input.recent) && input.recent.result.failed) profile.recent = input.recent
-    if (validReplay(input.bestReplay)) profile.bestReplay = input.bestReplay
+    const input: unknown = JSON.parse(driver?.getItem(key) ?? 'null')
+    return record(input) ? input : undefined
   } catch { /* Storage can be disabled or corrupted. */ }
-  return profile
+}
+
+function prefs(profile: Profile, input?: Record<string, unknown>) {
+  if (!input) return
+  if (record(input.settings)) {
+    if (typeof input.settings.sound === 'boolean') profile.settings.sound = input.settings.sound
+    else if (input.version === 0 && typeof input.settings.muted === 'boolean') profile.settings.sound = !input.settings.muted
+    if (typeof input.settings.vibration === 'boolean') profile.settings.vibration = input.settings.vibration
+  }
+  profile.tutorial = typeof input.tutorial === 'boolean' ? input.tutorial : count(input.plays) === 0
 }
 
 export class Store {
-  readonly profile: Profile
+  readonly profile = defaults()
+  readonly legacy: LegacyRecord
 
   constructor(private readonly driver?: Driver, private readonly today = utcDay) {
-    this.profile = read(driver, today())
+    const old = load(driver, LEGACY_KEY)
+    const legacy = old?.version === 1 || old?.version === 0 ? old : undefined
+    this.legacy = {
+      best: count(legacy?.best), daily: last30(legacy?.daily, today()),
+      checkpoint: validReplay(legacy?.checkpoint) && legacy.checkpoint.version === 1 ? legacy.checkpoint : undefined,
+    }
+
+    const input = load(driver, KEY)
+    if (input?.version !== RULE_VERSION) {
+      // Keep the original storage key intact, including v1 checkpoints and replays.
+      prefs(this.profile, legacy)
+      return
+    }
+    const profile = this.profile
+    prefs(profile, input)
+    profile.best = count(input.best)
+    profile.plays = count(input.plays)
+    profile.zoneRecord = Math.min(5, count(input.zoneRecord))
+    profile.daily = last30(input.daily, today())
+    const current = (value: unknown): value is Replay => validReplay(value) && value.version === RULE_VERSION
+    if (current(input.checkpoint) && !input.checkpoint.result.failed) profile.checkpoint = input.checkpoint
+    if (current(input.recent) && input.recent.result.failed) profile.recent = input.recent
+    if (current(input.bestReplay)) profile.bestReplay = input.bestReplay
   }
 
   static browser() {
@@ -80,8 +101,10 @@ export class Store {
   }
 
   confirmed(replay: Replay) {
+    if (replay.version !== RULE_VERSION) return
     const { profile } = this
     const { result, session } = replay
+    profile.zoneRecord = Math.max(profile.zoneRecord, zoneFor(result.score + 1))
     if (session.mode === 'normal' && result.score >= profile.best) {
       profile.best = result.score
       if (!result.failed && result.score > 0) profile.bestReplay = replay

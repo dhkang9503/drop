@@ -4,8 +4,8 @@ import { Playback, stats, validReplay } from '../../src/replay/replay'
 import { Store } from '../../src/storage/store'
 
 function storage(initial = '') {
-  let text = initial
-  return { getItem: () => text, setItem: (_key: string, value: string) => { text = value } }
+  const values = new Map([['drop.profile', initial]])
+  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
 }
 
 describe('replay and persistence', () => {
@@ -58,7 +58,8 @@ describe('replay and persistence', () => {
       daily: { '2026-12-03': 13, '2026-11-04': 5, '2026-11-03': 7, '2026-12-04': 9 }, checkpoint: { drops: false } }))
     const store = new Store(driver, () => '2026-12-03')
     expect(store.profile.settings).toEqual({ sound: false, vibration: true })
-    expect(store.profile.daily).toEqual({ '2026-12-03': 13, '2026-11-04': 5 })
+    expect(store.legacy.daily).toEqual({ '2026-12-03': 13, '2026-11-04': 5 })
+    expect(store.profile.daily).toEqual({})
     expect(store.profile.checkpoint).toBeUndefined()
     expect(new Store(storage('{corrupt')).profile.best).toBe(0)
     const blocked = new Store({ getItem: () => { throw new Error() }, setItem: () => { throw new Error() } })

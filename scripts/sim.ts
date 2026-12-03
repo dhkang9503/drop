@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ACCURACY, playBot } from '../src/bots/bots'
+import { V1_RULES } from '../src/engine/rules'
 import { seedFrom } from '../src/engine/random'
 
 const runs = 1000
@@ -17,7 +18,7 @@ for (const overlap of [.5, .6, .7]) {
       const attempts = Array<number>(cap + 1).fill(0)
       const failures = Array<number>(cap + 1).fill(0)
       for (let n = 0; n < runs; n++) {
-        const { game } = playBot({ bot: 'casual', seed: seedFrom(`study-v1/${model}/${n}`), limit: cap, rules: { overlap, decay }, accuracy })
+        const { game } = playBot({ bot: 'casual', seed: seedFrom(`study-v1/${model}/${n}`), limit: cap, rules: { ...V1_RULES, overlap, decay }, accuracy })
         scores.push(game.score)
         const failed = game.landing?.grade === 'FAIL'
         for (let block = 1; block <= game.score + Number(failed); block++) attempts[block]++

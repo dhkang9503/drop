@@ -30,6 +30,7 @@ function listen() {
   game.onAim = (x, at) => recorder.aim(x, at)
   game.onDrop = (x, at) => {
     recorder.drop(x, at)
+    if (game.active?.flight?.wind) feedback.wind(game.active.flight)
     if (store.profile.tutorial) {
       store.profile.tutorial = false
       store.save()
@@ -37,7 +38,7 @@ function listen() {
   }
   game.onLanding = landing => {
     store.confirmed(recorder.confirmed(game))
-    feedback.play(landing.grade, landing.streak)
+    feedback.play(landing.grade, landing.streak, { ...landing, nearRecord: game.nearRecord })
   }
 }
 
@@ -63,7 +64,7 @@ function start(mode: Mode) {
   const day = mode === 'daily' ? utcDay() : undefined
   const seed = day ? dailySeed(day) : crypto.getRandomValues(new Uint32Array(1))[0]
   game = new Game()
-  game.start({ seed, mode, day })
+  game.start({ seed, mode, day, best: store.bestFor(mode, day) })
   recorder = new Recorder(game.session)
   listen()
   store.begin()
@@ -122,13 +123,14 @@ function frame(now: number) {
   const active = game.active
   const effectsTime = game.landing && game.time - game.landing.at < 681 ? game.time : 0
   const signature = [game.scenePhase, game.score, game.scenePhase === 'AIMING' ? 0 : game.phaseTime,
-    active?.x, active?.bottom, effectsTime, view.canvas.width, view.canvas.height].join(',')
+    active?.x, active?.bottom, effectsTime, active?.flight?.wind ? Math.floor(game.time / 30) : 0, view.canvas.width, view.canvas.height].join(',')
   if (signature !== previous) {
     scene.draw(game, game.phase === 'HOME')
     previous = signature
   }
   view.update(game, store.bestFor(game.session.mode, game.session.day), store.profile.best,
-    store.profile.tutorial, settings, Boolean(store.profile.checkpoint))
+    store.profile.tutorial, settings, Boolean(store.profile.checkpoint),
+    { best: store.legacy.best, hasCheckpoint: Boolean(store.legacy.checkpoint), zone: store.profile.zoneRecord })
   requestAnimationFrame(frame)
 }
 

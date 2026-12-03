@@ -38,7 +38,7 @@ export class TouchGame {
     await this.event('touchEnd')
   }
 
-  async blockAt(n: number, y: number) {
+  private async sampleAt(n: number, y: number) {
     const color = material(n).face.match(/\d+/g)!.map(Number)
     return this.page.locator('canvas').evaluate((canvas: HTMLCanvasElement, { y, color, width, height }) => {
       const pixels = canvas.getContext('2d')!.getImageData(0, Math.floor(y * canvas.height / height), canvas.width, 1).data
@@ -52,15 +52,20 @@ export class TouchGame {
         }
       }
       if (last - start < 3) return null
-      return (start + last + 1) * width / canvas.width / 2
+      return { center: (start + last + 1) * width / canvas.width / 2, span: (last - start + 1) * width / canvas.width }
     }, { y, color, width: WIDTH, height: HEIGHT })
   }
 
+  async blockAt(n: number, y: number) {
+    return (await this.sampleAt(n, y))?.center ?? null
+  }
+
   async aimX(n: number) {
-    const y = 500 - distanceFor(n) - heightFor(n) / 2
-    // The rendered flat face omits its right bevel from the face-color scan.
-    const faceX = await this.blockAt(n, y)
-    return faceX === null ? null : faceX + heightFor(n) * .15
+    const height = heightFor(n)
+    const y = 500 - distanceFor(n) - height / 2
+    // The flat face omits the right bevel. Recover its width from the visible span.
+    const face = await this.sampleAt(n, y)
+    return face ? face.center + Math.min(height * .3, face.span * .15 / .85) / 2 : null
   }
 
   async aim(n: number, x: number) {

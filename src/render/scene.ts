@@ -1,6 +1,6 @@
-import { CAMERA_MS, FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
+import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { randomAt } from '../engine/random'
-import { type Block, HEIGHT, WIDTH, clamp, fallDistance, overlapWidth, topOf } from '../engine/rules'
+import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, fallDistance, overlapWidth, topOf } from '../engine/rules'
 import { paintBackground } from './background'
 import { material, smooth, themeAt } from './palette'
 
@@ -31,6 +31,7 @@ export class Scene {
   private cameraHeight = 0
   private zoom = 1
   private baseline = BASELINE
+  private reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
@@ -54,7 +55,7 @@ export class Scene {
     this.lastTime = game.time
     const phase = game.scenePhase
     const resolving = phase === 'RESOLVING' && game.landing?.grade !== 'FAIL'
-    const progress = resolving ? smooth(game.phaseTime / CAMERA_MS) : 1
+    const progress = resolving ? smooth(game.phaseTime / game.cameraMs) : 1
     const score = home ? 0 : game.score - 1 + progress
     this.drawBackground(Math.max(0, score))
     const viewport = this.canvas.parentElement?.parentElement
@@ -84,8 +85,15 @@ export class Scene {
       this.baseline = startFloor + (RESULT_FLOOR - startFloor) * t
       this.cameraHeight = 0
     }
+    const land = game.landing
+    const impact = land && land.grade !== 'FAIL' && phase !== 'RESULT' ? game.time - land.at : Infinity
+    const wind = game.active?.flight?.wind ?? 0
+    if (wind && !this.reduceMotion) this.windParticles(wind)
+    if (impact < 95 && !this.reduceMotion) {
+      this.baseline += Math.sin(impact / 12) * (1 - impact / 95) * (land?.grade === 'PERFECT' ? 2.4 : 1.5)
+    }
     this.platform(1)
-    this.tower(game.tower)
+    this.tower(game.tower, this.reduceMotion ? undefined : land, impact)
     if (game.active) this.block(game.active)
     if (game.landing?.grade === 'FAIL' && phase !== 'RESULT') {
       const t = phase === 'RESOLVING' ? game.phaseTime : game.phaseTime + FAILURE_RESOLVE_MS
@@ -108,6 +116,25 @@ export class Scene {
       this.cachedTheme = bucket
     }
     this.ctx.drawImage(this.background, 0, 0, WIDTH, HEIGHT)
+  }
+
+  private windParticles(wind: number) {
+    const c = this.ctx
+    const direction = Math.sign(wind)
+    const speed = 13 + Math.abs(wind) * 2.3
+    c.strokeStyle = '#fff0ca'
+    c.lineWidth = .85
+    for (let i = 0; i < 12; i++) {
+      const base = randomAt(PARTICLE_SEED, i + 510) * (WIDTH + 32)
+      const x = ((base + this.lastTime / 1000 * speed * direction) % (WIDTH + 32) + WIDTH + 32) % (WIDTH + 32) - 16
+      const y = 145 + randomAt(PARTICLE_SEED + 5, i + 510) * 344
+      c.globalAlpha = .11 + Math.abs(wind) / 360
+      c.beginPath()
+      c.moveTo(x, y)
+      c.lineTo(x - direction * (4 + Math.abs(wind) / 3), y + .7)
+      c.stroke()
+    }
+    c.globalAlpha = 1
   }
 
   private makeGrain() {
@@ -140,7 +167,7 @@ export class Scene {
     c.globalAlpha = 1
   }
 
-  private tower(tower: Block[]) {
+  private tower(tower: Block[], landing?: Landing, impact = Infinity) {
     // The tower is ordered by bottom height. Skip all blocks below the viewport.
     let low = 0
     let high = tower.length
@@ -154,7 +181,15 @@ export class Scene {
     for (let i = low; i < tower.length; i += lod) {
       const block = tower[i]
       if (this.y(block.bottom) < -2) break
-      if (lod === 1) this.block(block)
+      if (lod === 1) {
+        if (block === landing?.block && impact < (landing.near ? 225 : 130)) {
+          const duration = landing.near ? 225 : 130
+          const t = impact / duration
+          const bounce = Math.sin(Math.PI * t) * (1 - t) * 2
+          const angle = landing.near ? Math.sin(impact / 19) * (1 - t) * .045 : 0
+          this.block({ ...block, bottom: block.bottom + bounce }, angle)
+        } else this.block(block)
+      }
       else {
         const end = tower[Math.min(tower.length - 1, i + lod - 1)]
         const y = this.y(topOf(end))
@@ -202,6 +237,31 @@ export class Scene {
       c.fillRect(x, y, w, Math.min(1.2, h * .1))
       c.fillStyle = colors.dark
       c.fillRect(x, y + h - Math.min(1.3, h * .12), w, Math.min(1.3, h * .12))
+      const weight = block.flight?.weight
+      if (h >= 11 && w >= 18 && weight && weight !== 'normal') {
+        const cx = x + (w - bevel) / 2
+        const cy = y + h * .64
+        const r = Math.min(4, h * .19, w * .17)
+        c.save()
+        c.globalAlpha *= .85
+        c.strokeStyle = colors.highlight
+        c.lineWidth = Math.min(1.25, this.zoom)
+        c.beginPath()
+        if (weight === 'heavy') {
+          c.moveTo(cx - r, cy - r * .65)
+          c.lineTo(cx, cy)
+          c.lineTo(cx + r, cy - r * .65)
+          c.moveTo(cx - r, cy + r * .05)
+          c.lineTo(cx, cy + r * .7)
+          c.lineTo(cx + r, cy + r * .05)
+        } else {
+          c.moveTo(cx - r, cy + r * .36)
+          c.lineTo(cx, cy - r * .65)
+          c.lineTo(cx + r, cy + r * .36)
+        }
+        c.stroke()
+        c.restore()
+      }
     }
     if (angle) c.restore()
   }
@@ -211,7 +271,7 @@ export class Scene {
     const failed = { ...fail.block }
     const side = failed.x >= (game.top?.x ?? CENTER) ? 1 : -1
     const t = ms / 1000
-    const overlap = fail.ratio * failed.width
+    const overlap = game.top ? fail.ratio * failed.width : 0
     const pushEnd = overlap > 0 ? .26 : 0
     const push = pushEnd ? clamp(t / pushEnd, 0, 1) : 1
     const clearance = Math.min(10, overlap)
@@ -240,18 +300,25 @@ export class Scene {
     if (ms > 680) return
     const c = this.ctx
     const perfect = landing.grade === 'PERFECT'
-    const burst = [3, 5, 10].includes(landing.streak)
+    const milestone = comboMilestone(landing.streak)
+    const burst = milestone || landing.zoneUp || landing.newRecord
     const x = this.x(landing.block.x)
     const y = this.y(landing.block.bottom)
     const elapsed = ms / 680
-    const count = burst ? 22 : perfect ? 13 : landing.grade === 'GREAT' ? 9 : 5
-    if (perfect) {
+    const count = landing.streak >= 20 && milestone ? 30 : burst ? 22 : perfect ? 13 : landing.grade === 'GREAT' ? 9 : 5
+    if (perfect || landing.zoneUp || landing.newRecord) {
       c.globalAlpha = (1 - elapsed) ** 2 * .65
       c.strokeStyle = '#fff4ce'
       c.lineWidth = burst ? 1.7 : 1.15
       c.beginPath()
       c.ellipse(x, y, Math.max(1, (26 + 97 * elapsed) * this.zoom), Math.max(1, (5 + 18 * elapsed) * this.zoom), 0, 0, Math.PI * 2)
       c.stroke()
+      if (landing.newRecord || (milestone && landing.streak >= 10)) {
+        c.globalAlpha *= .6
+        c.beginPath()
+        c.ellipse(x, y, (34 + 116 * elapsed) * this.zoom, (7 + 23 * elapsed) * this.zoom, 0, 0, Math.PI * 2)
+        c.stroke()
+      }
     }
     c.fillStyle = landing.near ? '#ffc584' : '#fff0d0'
     for (let i = 0; i < count; i++) {

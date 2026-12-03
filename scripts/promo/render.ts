@@ -19,12 +19,21 @@ const temp = resolve('work/promo-intermediate')
 const presets = [
   { id: 'orbit', bot: 'perfect', count: 104, finish: true, seconds: 18, title: 'Into the galaxy',
     ko: '지상에서 은하까지', en: 'From the ground to the galaxy' },
+  { id: 'wind-edge', bot: 'edge', count: 59, finish: false, focus: 50, minWind: 20, seconds: 17, title: 'Against the wind',
+    ko: '강한 바람 속 아슬아슬한 착지', en: 'Close calls against strong wind' },
+  { id: 'special-combo', bot: 'perfect', count: 56, finish: false, focus: 46, requireSpecial: true, seconds: 17, title: 'Perfect combo',
+    ko: '특수 블록과 연속 PERFECT 콤보', en: 'Special blocks and a Perfect combo' },
+  { id: 'record-miss', bot: 'perfect', count: 33, finish: true, focus: 25, best: 34, seconds: 18, title: 'One below the record',
+    ko: '최고 기록 직전의 실패와 전체 탑', en: 'One short of the record and the full tower' },
   { id: 'perfect-streak', bot: 'perfect', count: 13, finish: false, seconds: 16, title: 'Perfect streak',
     ko: '연속 PERFECT와 착지 ASMR', en: 'Perfect streak and landing ASMR' },
   { id: 'edge-and-fall', bot: 'edge', count: 11, finish: true, seconds: 17, title: 'On the edge',
     ko: '아슬아슬한 착지, 그리고 한 번의 실패', en: 'Close calls and one missed landing' },
-] as const
-type Preset = typeof presets[number]
+] satisfies readonly Preset[]
+type Preset = {
+  id: string; bot: Bot; count: number; finish: boolean; seconds: number; title: string; ko: string; en: string;
+  focus?: number; minWind?: number; requireSpecial?: boolean; best?: number;
+}
 type Anchor = { game: number; video: number }
 type CaptureWindow = typeof window & { capture: Capture }
 
@@ -34,20 +43,25 @@ function timeline(preset: Preset, replay: Replay, lastAt: number): Anchor[] {
   if (preset.id === 'orbit') {
     return [
       { game: 0, video: 0 },
-      { game: replay.drops[64].at, video: 5300 },
-      { game: replay.drops[92].at, video: 10100 },
+      { game: replay.drops[9].at, video: 1500 },
+      { game: replay.drops[24].at, video: 3400 },
+      { game: replay.drops[44].at, video: 6000 },
+      { game: replay.drops[69].at, video: 8500 },
+      { game: replay.drops[99].at, video: 12300 },
       { game: lastAt, video: total - 2100 },
       { game: final, video: total - 1000 },
       { game: final + 1, video: total },
     ]
   }
+  const lead: Anchor[] = [{ game: 0, video: 0 }]
+  if (preset.focus) lead.push({ game: replay.drops[preset.focus - 1].at, video: 3500 })
   if (preset.finish) return [
-    { game: 0, video: 0 },
+    ...lead,
     { game: lastAt, video: total - 2900 },
     { game: final, video: total - 1600 },
     { game: final + 1, video: total },
   ]
-  return [{ game: 0, video: 0 }, { game: final + 750, video: total }]
+  return [...lead, { game: final + 750, video: total }]
 }
 
 function interpolate(anchors: Anchor[], value: number, from: keyof Anchor, to: keyof Anchor) {
@@ -60,23 +74,28 @@ function interpolate(anchors: Anchor[], value: number, from: keyof Anchor, to: k
 }
 
 async function render(browser: Browser, base: string, preset: Preset) {
-  const candidates = Array.from({ length: 6 }, (_, i) => playBot({
-    seed: seedFrom(`promo-v1/${preset.id}/${i}`), bot: preset.bot as Bot, limit: preset.count,
-    failAt: preset.finish ? preset.count : undefined, record: true,
+  const candidates = Array.from({ length: 32 }, (_, i) => playBot({
+    seed: seedFrom(`promo-v2/${preset.id}/${i}`), bot: preset.bot, limit: preset.count,
+    best: preset.best, failAt: preset.finish ? preset.count : undefined, record: true,
   }))
-  // Prefer the required score/outcome, then the strongest run for the clip's theme.
+  const focus = preset.focus ?? 1
+  const windInFocus = (events: typeof candidates[number]['events']) =>
+    Math.max(0, ...events.filter(e => e.block.n >= focus && e.near).map(e => Math.abs(e.block.flight?.wind ?? 0)))
   const qualified = candidates.filter(candidate => candidate.game.score === preset.count &&
-    (candidate.game.landing?.grade === 'FAIL') === preset.finish)
-  const selected = qualified.sort((a, b) => preset.bot === 'edge'
-    ? b.events.filter(e => e.near).length - a.events.filter(e => e.near).length
-    : b.game.maxStreak - a.game.maxStreak)[0]
+    (candidate.game.landing?.grade === 'FAIL') === preset.finish &&
+    (!preset.minWind || windInFocus(candidate.events) >= preset.minWind) &&
+    (!preset.requireSpecial || candidate.events.some(e => e.block.n >= focus && e.block.flight?.weight !== 'normal')))
+  const selected = qualified.sort((a, b) => preset.minWind
+    ? windInFocus(b.events) - windInFocus(a.events) : b.game.maxStreak - a.game.maxStreak)[0]
   if (!selected?.replay) throw new Error(`No qualified replay for ${preset.id}`)
   const { replay, events } = selected
   const anchors = timeline(preset, replay, events.at(-1)!.at)
   const cues: Parameters<Capture['audio']>[0] = []
   for (const event of events) {
     const time = interpolate(anchors, event.at, 'game', 'video') / 1000
-    if (time - (cues.at(-1)?.time ?? -1) > .13 || event.grade === 'FAIL') cues.push({ time, grade: event.grade, streak: event.streak })
+    if (time - (cues.at(-1)?.time ?? -1) > .13 || event.grade === 'FAIL') {
+      cues.push({ time, grade: event.grade, streak: event.streak, zoneUp: event.zoneUp, newRecord: event.newRecord })
+    }
   }
 
   const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1 })
@@ -123,6 +142,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
     }
     const entries = {
       video: `${preset.id}.mp4`, autoplay: true, score: replay.result.score, maxStreak: replay.result.maxStreak,
+      strongestCloseCallWind: windInFocus(events), ruleVersion: replay.version,
       ko: { title: `DROP · ${preset.ko}`, description: `DROP 웹 프로토타입의 자동 플레이 리플레이. ${replay.result.score}개를 쌓았습니다.`,
         tags: ['DROP', '블록쌓기', '모바일게임', '자동플레이', 'ASMR'] },
       en: { title: `DROP · ${preset.en}`, description: `An autoplay replay of the DROP web prototype. The bot stacked ${replay.result.score} blocks.`,
@@ -136,8 +156,8 @@ async function render(browser: Browser, base: string, preset: Preset) {
 
 await Promise.all([mkdir(output, { recursive: true }), mkdir(temp, { recursive: true })])
 const wanted = process.argv.slice(2)
-const selected = presets.filter(preset => !wanted.length || wanted.includes(preset.id))
-if (!selected.length || wanted.some(id => !presets.find(p => p.id === id))) throw new Error('Use orbit, perfect-streak, or edge-and-fall')
+const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : ['orbit', 'wind-edge', 'special-combo', 'record-miss'].includes(preset.id))
+if (!selected.length || wanted.some(id => !presets.find(p => p.id === id))) throw new Error(`Unknown promo clip. Use ${presets.map(p => p.id).join(', ')}`)
 const server = await createServer({ server: { host: '127.0.0.1', port: 4175, strictPort: true } })
 await server.listen()
 try {

@@ -141,3 +141,21 @@ button:active { transform: translateY(1px); }
 .result-links .secondary { min-height: 34px; font-size: 11px; letter-spacing: .04em; }
 .share-status { position: absolute; width: 100%; top: -24px; text-align: center; font-size: 11px; color: var(--cream); text-shadow: 0 1px 5px #21162c; }
 .sr-only { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.home-records { display: grid; justify-items: start; gap: 5px; }
+.home-records small { color: var(--soft); font-size: 9px; padding-left: 2px; }
+.hud-zone { color: var(--gold); font-size: 9px; font-weight: 780; letter-spacing: .09em; }
+.hud-score output.record-near { color: #ffdb9f; text-shadow: 0 0 16px #e78d6399, 0 3px 10px #251b38; }
+.flight {
+  position: absolute; right: 22px; top: 69px; text-align: right; white-space: pre;
+  border-radius: 6px; padding: 4px 6px; font-size: 10px; line-height: 1.45; font-weight: 750;
+  color: #fff0dc; background: #252139cf; border: 1px solid #ffebd234;
+}
+.entrance {
+  position: absolute; bottom: 33px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 91%; padding: 8px 12px; border-radius: 7px; text-align: center;
+  font-size: 11px; line-height: 1.36; font-weight: 720; color: #fff0dc;
+  background: #272037ea; border: 1px solid #ffe4c347;
+}
+.feedback.new-record { color: #ffe2a5; }
+.result-zone { text-align: center; color: var(--soft); font-size: 11px; margin: 0; }

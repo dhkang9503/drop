@@ -6,7 +6,7 @@ import { View } from '../../src/ui/view'
 import '../../src/ui/style.css'
 import './promo.css'
 
-type SoundCue = { time: number; grade: Grade; streak: number }
+type SoundCue = { time: number; grade: Grade; streak: number; zoneUp?: boolean; newRecord?: boolean }
 export type Capture = {
   start: (replay: Replay, title: string) => void;
   frame: (ms: number, outro: number) => void;
@@ -37,7 +37,7 @@ const capture: Capture = {
     playback.advance(ms)
     const game = playback.game
     scene.draw(game)
-    view.update(game, game.score, game.score, false, settings, false)
+    view.update(game, Math.max(game.score, game.session.best ?? 0), game.score, false, settings, false)
     end.hidden = outro <= 0
     end.style.opacity = String(Math.min(1, outro * 6))
     badge.hidden = outro > 0
@@ -46,7 +46,7 @@ const capture: Capture = {
     const sampleRate = 48000
     const frames = Math.ceil(sampleRate * seconds)
     const audio = new OfflineAudioContext(1, frames, sampleRate)
-    for (const cue of cues) scheduleLanding(audio, cue.grade, cue.streak, cue.time)
+    for (const cue of cues) scheduleLanding(audio, cue.grade, cue.streak, cue.time, cue)
     const mix = (await audio.startRendering()).getChannelData(0)
     const bytes = new Uint8Array(44 + frames * 2)
     const header = new DataView(bytes.buffer)
