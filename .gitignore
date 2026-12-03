@@ -1,0 +1,8 @@
+node_modules/
+dist/
+work/
+output/
+playwright-report/
+test-results/
+.wrangler/
+*.tsbuildinfo
