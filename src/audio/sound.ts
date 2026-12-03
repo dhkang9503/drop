@@ -1,6 +1,7 @@
-import type { Grade } from '../engine/rules'
+import { comboMilestone, type Flight, type Grade } from '../engine/rules'
 
 export type Settings = { sound: boolean; vibration: boolean }
+type Accent = { newRecord?: boolean; zoneUp?: boolean; nearRecord?: boolean }
 type Tone = { from: number; to: number; gain: number; delay: number; duration: number }
 
 export function landingTones(grade: Grade, streak: number): Tone[] {
@@ -14,11 +15,11 @@ export function landingTones(grade: Grade, streak: number): Tone[] {
       { from: 630, to: 506, gain: .115, delay: .004, duration: .14 },
     ]
     case 'PERFECT': {
-      const root = 348 * 2 ** (Math.min(streak, 10) / 14)
-      const milestone = [3, 5, 10].includes(streak)
+      const root = 337 * 2 ** (Math.min(streak, 20) / 23)
+      const milestone = comboMilestone(streak)
       return [
         { from: 220, to: 100, gain: .27, delay: 0, duration: .14 },
-        ...[1, 1.5, 2, ...(milestone ? [2.5, 3] : [])].map((ratio, i) => ({
+        ...[1, 1.5, 2, ...(streak >= 20 && milestone ? [2.5, 3, 4] : milestone ? [2.5, 3] : [])].map((ratio, i) => ({
           from: root * ratio, to: root * ratio * .996, gain: .125 / (1 + i * .27),
           delay: .01 + i * .018, duration: .26 + i * .045,
         })),
@@ -31,8 +32,18 @@ export function landingTones(grade: Grade, streak: number): Tone[] {
   }
 }
 
-export function scheduleLanding(context: BaseAudioContext, grade: Grade, streak: number, time: number) {
-  for (const tone of landingTones(grade, streak)) {
+export function scheduleLanding(context: BaseAudioContext, grade: Grade, streak: number, time: number, accent: Accent = {}) {
+  const tones = landingTones(grade, streak)
+  if (grade !== 'FAIL' && accent.nearRecord) tones.push({ from: 137, to: 122, gain: .065, delay: .045, duration: .22 })
+  if (accent.zoneUp || accent.newRecord) {
+    const notes = accent.newRecord ? [392, 523, 659, 784] : [349, 523, 698]
+    notes.forEach((note, i) => tones.push({ from: note, to: note * .99, gain: .085, delay: .045 + i * .044, duration: .23 }))
+  }
+  scheduleTones(context, tones, time)
+}
+
+function scheduleTones(context: BaseAudioContext, tones: Tone[], time: number) {
+  for (const tone of tones) {
     const now = time + tone.delay
     const oscillator = context.createOscillator()
     const envelope = context.createGain()
@@ -62,12 +73,20 @@ export class Feedback {
     } catch { /* Audio is optional on this browser. */ }
   }
 
-  play(grade: Grade, streak: number) {
+  play(grade: Grade, streak: number, accent?: Accent) {
     if (this.settings.sound && this.context?.state === 'running') {
-      scheduleLanding(this.context, grade, streak, this.context.currentTime)
+      scheduleLanding(this.context, grade, streak, this.context.currentTime, accent)
     }
     if (this.settings.vibration && typeof navigator.vibrate === 'function') {
       navigator.vibrate(grade === 'FAIL' ? 29 : grade === 'PERFECT' ? 19 : 9)
+    }
+  }
+
+  wind(flight: Flight) {
+    if (this.settings.sound && this.context?.state === 'running') {
+      const from = flight.inertial ? 116 : 174
+      scheduleTones(this.context, [{ from, to: flight.inertial ? 129 : 92, gain: .04 + Math.abs(flight.wind) * .001,
+        delay: 0, duration: flight.duration / 1000 }], this.context.currentTime)
     }
   }
 

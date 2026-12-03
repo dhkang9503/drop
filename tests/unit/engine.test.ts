@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { CAMERA_MS, Game } from '../../src/engine/game'
+import { Game } from '../../src/engine/game'
 import { dailySeed, utcDay } from '../../src/engine/random'
-import { type Block, distanceFor, fallDistance, fallMs, heightFor, judge, widthFor } from '../../src/engine/rules'
+import { type Block, V1_RULES, distanceFor, fallDistance, fallMs, heightFor, judge, widthFor } from '../../src/engine/rules'
 
 const make = (x: number, width = 100): Block => ({ n: 1, x, width, height: 26, bottom: 0 })
 function start(x = 180, seed = 42) {
-  const game = new Game()
+  const game = new Game(V1_RULES)
   game.start({ seed, mode: 'normal' })
   game.aimBy(x - 180)
   return game
@@ -16,7 +16,7 @@ function place(game: Game, x: number, ms = 2000) {
   game.tick(ms)
 }
 
-describe('DROP rules', () => {
+describe('DROP v1 compatibility rules', () => {
   it('accepts every legal first placement, including both edges', () => {
     for (let x = 72; x <= 288; x++) {
       const game = start(x)
@@ -46,9 +46,9 @@ describe('DROP rules', () => {
 
   it('locks position and resolves at analytical contact regardless of frame size', () => {
     const game = start()
-    const time = fallMs(280)
+    const time = fallMs(280, 1200)
     expect(time).toBeCloseTo(683.13005)
-    expect(fallDistance(time)).toBeCloseTo(280)
+    expect(fallDistance(time, 1200)).toBeCloseTo(280)
     game.drop()
     game.drop()
     game.aimBy(50)
@@ -58,14 +58,14 @@ describe('DROP rules', () => {
     game.tick(.01)
     expect(game.phase).toBe('RESOLVING')
     expect(game.score).toBe(1)
-    game.tick(CAMERA_MS)
+    game.tick(game.cameraMs)
     expect(game.phase).toBe('AIMING')
   })
 
   it.each([[0, 'FAIL'], [.599, 'FAIL'], [.6, 'OK'], [.601, 'OK'], [.7, 'OK'], [.85, 'GREAT'], [1, 'PERFECT']])(
     'judges overlap %s symmetrically as %s', (ratio, grade) => {
       for (const sign of [-1, 1]) {
-        const hit = judge(make(180), make(180 + sign * 100 * (1 - Number(ratio))))
+        const hit = judge(make(180), make(180 + sign * 100 * (1 - Number(ratio))), V1_RULES)
         expect(hit.grade).toBe(grade)
         expect(hit.near).toBe(grade === 'OK' && Number(ratio) < .7)
         expect(hit.ratio).toBeCloseTo(Number(ratio))

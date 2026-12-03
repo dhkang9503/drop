@@ -1,14 +1,14 @@
-import { CAMERA_MS, FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS } from '../engine/game'
+import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { randomAt } from '../engine/random'
-import { type Landing } from '../engine/game'
-import { type Rules, DEFAULT_RULES, WIDTH, distanceFor, fallMs, keepInBounds } from '../engine/rules'
+import { type Rules, DEFAULT_RULES, WIDTH, aimInBounds, clamp, keepInBounds, landingWindow, overlapFor, zoneFor } from '../engine/rules'
 import { type Replay, Recorder, stats } from '../replay/replay'
 
-export type Bot = 'perfect' | 'skilled' | 'casual' | 'edge' | 'fail' | 'random'
+export type Bot = 'perfect' | 'skilled' | 'casual' | 'edge' | 'fail' | 'random' | 'left-edge' | 'right-edge'
+  | 'wind-exact' | 'wind-direction' | 'wind-inexact' | 'special'
 export type Accuracy = { sigma: number; lapse: number; outlier: number }
 type Options = {
   bot: Bot; seed: number; limit: number; failAt?: number; rules?: Readonly<Rules>;
-  accuracy?: Accuracy; record?: boolean; frameSteps?: readonly number[];
+  accuracy?: Accuracy; record?: boolean; observe?: boolean; frameSteps?: readonly number[]; best?: number; thinkMs?: number;
 }
 
 export const ACCURACY = {
@@ -26,28 +26,59 @@ function errorFor(seed: number, n: number, model: Accuracy) {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) * model.sigma
 }
 
+export function compensatedAim(game: Game, margin = .001) {
+  const block = game.active!
+  const [left, right] = landingWindow(game.top, block.width, overlapFor(block.n, game.rules))
+  const wind = block.flight?.wind ?? 0
+  const center = game.top?.x ?? WIDTH / 2
+  const edgeMargin = Math.min(margin, (right - left) / 2)
+  return clamp(center, left + edgeMargin, right - edgeMargin) - wind
+}
+
 function target(game: Game, options: Options) {
   const block = game.active!
   const top = game.top
-  if (options.bot === 'random') return block.width / 2 + randomAt(options.seed ^ 17362, block.n) * (WIDTH - block.width)
-  if (!top) return WIDTH / 2
-  if (options.failAt === game.score) return top.x > WIDTH / 2 ? block.width / 2 : WIDTH - block.width / 2
-  if (options.bot === 'edge') {
-    const offset = (top.width + block.width) / 2 - (game.rules.overlap + .012) * block.width
-    const sign = block.n % 2 === 0 ? 1 : -1
-    const desired = top.x + sign * offset
-    return keepInBounds(desired, block.width) === desired ? desired : top.x - sign * offset
+  if (options.bot === 'left-edge') return 0
+  if (options.bot === 'right-edge') return WIDTH
+  if (!top && options.bot !== 'random') return WIDTH / 2
+  if (options.bot === 'random') {
+    return block.width / 2 + randomAt(options.seed ^ 17362, block.n) * (WIDTH - block.width)
   }
-  if (options.bot === 'skilled' || options.bot === 'casual') {
-    const accuracy = options.accuracy ?? (options.bot === 'skilled' ? ACCURACY.skilled : ACCURACY.intermediate)
-    return top.x + errorFor(options.seed ^ 0x93cdc232, block.n, accuracy)
+  if (top && options.failAt === game.score) return top.x > WIDTH / 2 ? 0 : WIDTH
+  if (top && options.bot === 'edge') {
+    const minimum = overlapFor(block.n, game.rules)
+    const offset = (top.width + block.width) / 2 - (minimum + .012) * block.width
+    const direction = block.n % 2 === 0 ? 1 : -1
+    const candidate = top.x + direction * offset
+    const wind = block.flight?.wind ?? 0
+    const desired = keepInBounds(candidate, block.width) === candidate ? candidate : top.x - direction * offset
+    return desired - wind
   }
-  return top.x
+  const wind = block.flight?.wind ?? 0
+  const exact = compensatedAim(game)
+  const fallback = options.bot === 'wind-direction' ? ACCURACY.beginner
+    : options.bot === 'wind-inexact' || options.bot === 'casual' ? ACCURACY.intermediate : ACCURACY.skilled
+  const accuracy = options.accuracy ?? fallback
+  const isHuman = ['casual', 'skilled', 'wind-exact', 'wind-direction', 'wind-inexact', 'special'].includes(options.bot)
+  if (!isHuman && !options.accuracy) return exact
+
+  const error = errorFor(options.seed ^ 0x93cdc232, block.n, accuracy)
+  if (options.bot === 'wind-direction') {
+    const estimates = [0, 0, 8, 13, 12, 15]
+    return exact + wind - Math.sign(wind) * estimates[zoneFor(block.n)] + error
+  }
+  if (options.bot === 'wind-inexact') {
+    const factor = .35 + .90 * randomAt(options.seed ^ 0xa171724, block.n)
+    return exact + wind * (1 - factor) + error
+  }
+  if (options.bot === 'special' && block.flight && block.flight.weight !== 'normal') return exact + error * .75
+  if (options.bot === 'casual') return exact + wind + error
+  return exact + error
 }
 
 export function playBot(options: Options): { game: Game; replay?: Replay; events: Landing[] } {
   const game = new Game(options.rules ?? DEFAULT_RULES)
-  const session = { seed: options.seed >>> 0, mode: 'normal' as const }
+  const session = { seed: options.seed >>> 0, mode: 'normal' as const, best: options.best }
   const events: Landing[] = []
   const recorder = options.record ? new Recorder(session) : undefined
   let replay: Replay | undefined
@@ -56,12 +87,15 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
   if (recorder) {
     game.onAim = (x, at) => recorder.aim(x, at)
     game.onDrop = (x, at) => recorder.drop(x, at)
-    game.onLanding = landing => { events.push(landing); replay = recorder.confirmed(game) }
+  }
+  if (recorder || options.observe) game.onLanding = landing => {
+    events.push(landing)
+    replay = recorder?.confirmed(game)
   }
 
   while (game.phase === 'AIMING' && (game.score < options.limit || game.score === options.failAt)) {
     const block = game.active!
-    const aim = keepInBounds(target(game, options), block.width)
+    const aim = aimInBounds(target(game, options), block.width, game.rules)
     const start = block.x
     if (recorder) {
       game.tick(block.n === 1 ? 350 : 35)
@@ -72,10 +106,10 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
         game.aimBy(start + (aim - start) * eased - block.x)
       }
       game.tick(28)
-    }
+    } else if (options.thinkMs !== undefined) game.tick(options.thinkMs + Math.abs(aim - start) * 2)
     game.aimBy(aim - block.x)
     game.drop()
-    if (!options.frameSteps) game.tick(fallMs(distanceFor(block.n)) + CAMERA_MS + 1e-6)
+    if (!options.frameSteps) game.tick(game.fallDuration + game.cameraMs + 1e-6)
     else {
       while ((game.phase as string) === 'FALLING' || (game.phase as string) === 'RESOLVING') {
         game.tick(options.frameSteps[frame++ % options.frameSteps.length])

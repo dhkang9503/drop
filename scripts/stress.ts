@@ -17,8 +17,8 @@ for (let i = 0; i < 100; i++) {
   const edge = playBot({ bot: 'edge', seed, limit: 150, record: true })
   assert.equal(edge.game.score, 150)
   for (const landing of edge.events.slice(1)) {
-    assert.equal(landing.grade, 'OK')
-    assert.ok(Math.abs(landing.ratio - .612) < 1e-8)
+    assert.equal(landing.near, true)
+    assert.ok(Math.abs(landing.ratio - landing.minimum - .012) < 1e-8)
     edgeLandings++
   }
 }

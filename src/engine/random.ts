@@ -1,4 +1,4 @@
-import { RULE_VERSION } from './rules'
+import { RULE_VERSION, type RuleVersion } from './rules'
 
 export function seedFrom(text: string) {
   let hash = 2166136261
@@ -14,4 +14,4 @@ export function randomAt(seed: number, index: number) {
 }
 
 export const utcDay = (date = new Date()) => date.toISOString().slice(0, 10)
-export const dailySeed = (day: string) => seedFrom(`DROP/${RULE_VERSION}/${day}`)
+export const dailySeed = (day: string, version: RuleVersion = RULE_VERSION) => seedFrom(`DROP/${version}/${day}`)
