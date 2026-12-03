@@ -3,6 +3,7 @@ import { Library } from '../../src/ui/library'
 import { JourneyStore } from '../../src/storage/journey'
 import type { Grade, Weight } from '../../src/engine/rules'
 import { Playback, type Replay } from '../../src/replay/replay'
+import { smooth } from '../../src/render/palette'
 import { Scene, responsiveScene } from '../../src/render/scene'
 import { View } from '../../src/ui/view'
 import '../../src/ui/style.css'
@@ -47,6 +48,10 @@ const capture: Capture = {
     playback.advance(ms)
     const game = playback.game
     scene.draw(game)
+    // Compose reveals on the replay clock so frame capture doesn't reset a CSS animation.
+    const revealed = smooth(game.phaseTime / 270)
+    view.stage.style.setProperty('--promo-reveal', String(revealed))
+    view.stage.style.setProperty('--promo-reveal-shift', `${(1 - revealed) * 9}px`)
     view.update(game, Math.max(game.score, game.session.best ?? 0), game.score, false, settings, false)
     end.hidden = outro <= 0
     end.style.opacity = String(Math.min(1, outro * 6))
