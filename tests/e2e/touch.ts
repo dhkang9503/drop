@@ -71,12 +71,13 @@ export class TouchGame {
   async aim(n: number, x: number, weight?: Weight) {
     await expect.poll(() => this.aimX(n, weight)).not.toBeNull()
     const dx = x - (await this.aimX(n, weight))!
-    if (Math.abs(dx) >= 8.5) await this.swipe(dx)
+    if (Math.abs(dx) >= 24) await this.swipe(dx)
     else if (Math.abs(dx) > 1.5) {
-      const shift = x > 180 ? -25 : 25
+      // Give Chromium's synthetic touch stream enough distance and measure the actual intermediate position.
+      const shift = x > 180 ? -52 : 52
       await this.swipe(shift)
-      await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeGreaterThan(10)
-      await this.swipe(dx - shift)
+      await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeGreaterThan(24)
+      await this.swipe(x - (await this.aimX(n, weight))!)
     }
     await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeLessThan(1.6)
   }

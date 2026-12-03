@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { TouchGame } from './touch'
 
 test('relative swipes, tap classification, locked fall, camera and restart', async ({ page }, info) => {
-  await page.goto('/?pressure=control')
+  await page.goto('/?pressure=control&seed=107')
   await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   const game = await TouchGame.attach(page)
   await expect(page.getByText('좌우로 움직이고, 탭해서 떨어뜨리세요.')).toBeVisible()
