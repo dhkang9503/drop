@@ -34,6 +34,7 @@ export function registerOfflineUpdates(canReload: () => boolean) {
   window.addEventListener('focus', check)
   window.addEventListener('online', check)
   window.addEventListener('pageshow', check)
+  window.setInterval(check, 30_000)
   void workers.register('/sw.js', { updateViaCache: 'none' }).then(registered => {
     registration = registered
     check()

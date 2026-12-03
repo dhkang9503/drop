@@ -1,6 +1,11 @@
-import { comboMilestone, type Flight, type Grade, type Weight } from '../engine/rules'
+import { comboMilestone, type Block, type Flight, type Grade, type Weight } from '../engine/rules'
+import { Score } from './music'
+import { scheduleWind } from './wind-audio'
 
-export type Settings = { sound: boolean; vibration: boolean }
+export type Settings = { sound: boolean; vibration: boolean; musicVolume?: number; effectsVolume?: number }
+export const DEFAULT_MUSIC_VOLUME = 35
+export const DEFAULT_EFFECTS_VOLUME = 80
+const MUSIC_TRIM = 1.7
 type Accent = { newRecord?: boolean; zoneUp?: boolean; nearRecord?: boolean; weight?: Weight; stars?: number }
 type Tone = { from: number; to: number; gain: number; delay: number; duration: number }
 
@@ -32,7 +37,8 @@ export function landingTones(grade: Grade, streak: number): Tone[] {
   }
 }
 
-export function scheduleLanding(context: BaseAudioContext, grade: Grade, streak: number, time: number, accent: Accent = {}) {
+export function scheduleLanding(context: BaseAudioContext, grade: Grade, streak: number, time: number, accent: Accent = {},
+  output = context.destination as AudioNode) {
   const tones = landingTones(grade, streak)
   if (grade !== 'FAIL' && accent.nearRecord) tones.push({ from: 137, to: 122, gain: .065, delay: .045, duration: .22 })
   if (grade !== 'FAIL' && accent.weight === 'heavy') {
@@ -49,10 +55,10 @@ export function scheduleLanding(context: BaseAudioContext, grade: Grade, streak:
     const notes = accent.newRecord ? [392, 523, 659, 784] : [349, 523, 698]
     notes.forEach((note, i) => tones.push({ from: note, to: note * .99, gain: .085, delay: .045 + i * .044, duration: .23 }))
   }
-  scheduleTones(context, tones, time)
+  scheduleTones(context, tones, time, output)
 }
 
-function scheduleTones(context: BaseAudioContext, tones: Tone[], time: number) {
+function scheduleTones(context: BaseAudioContext, tones: Tone[], time: number, output: AudioNode) {
   for (const tone of tones) {
     const now = time + tone.delay
     const oscillator = context.createOscillator()
@@ -62,22 +68,102 @@ function scheduleTones(context: BaseAudioContext, tones: Tone[], time: number) {
     envelope.gain.setValueAtTime(.0001, now)
     envelope.gain.exponentialRampToValueAtTime(tone.gain, now + .008)
     envelope.gain.exponentialRampToValueAtTime(.0001, now + tone.duration)
-    oscillator.connect(envelope).connect(context.destination)
+    oscillator.connect(envelope).connect(output)
     oscillator.start(now)
     oscillator.stop(now + tone.duration)
     oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect() }
   }
 }
 
-export function scheduleWarning(context: BaseAudioContext, band: 1 | 2, at: number) {
+export function scheduleWarning(context: BaseAudioContext, band: 1 | 2, at: number, output = context.destination as AudioNode) {
   const note = band === 2 ? 587 : 440
-  scheduleTones(context, [{ from: note, to: note * .94, gain: band === 2 ? .085 : .048, delay: 0, duration: .095 }], at)
+  scheduleTones(context, [{ from: note, to: note * .94, gain: band === 2 ? .13 : .08, delay: 0, duration: .095 }], at, output)
+}
+
+export class SoundMix {
+  readonly score: Score
+  private readonly musicLevel: GainNode
+  private readonly effectsLevel: GainNode
+  private readonly musicDuck: GainNode
+  private readonly windDuck: GainNode
+  private duckPriority = 0
+  private duckUntil = 0
+  private stopWind?: () => void
+  private music = -1
+  private effects = -1
+
+  constructor(private readonly context: BaseAudioContext) {
+    const limit = context.createDynamicsCompressor()
+    limit.threshold.value = -7
+    limit.knee.value = 9
+    limit.ratio.value = 8
+    limit.attack.value = .003
+    limit.release.value = .16
+    const master = context.createGain()
+    master.gain.value = .88
+    limit.connect(master).connect(context.destination)
+    this.musicLevel = context.createGain()
+    this.effectsLevel = context.createGain()
+    this.musicDuck = context.createGain()
+    this.windDuck = context.createGain()
+    this.musicDuck.connect(this.musicLevel).connect(limit)
+    this.windDuck.connect(this.effectsLevel).connect(limit)
+    this.score = new Score(context, this.musicDuck)
+    this.levels(DEFAULT_MUSIC_VOLUME, DEFAULT_EFFECTS_VOLUME, context.currentTime)
+  }
+
+  levels(music: number, effects: number, at: number) {
+    if (this.music !== music) {
+      const level = music / 100 * MUSIC_TRIM
+      if (this.music < 0) this.musicLevel.gain.setValueAtTime(level, at)
+      else this.musicLevel.gain.setTargetAtTime(level, at, .025)
+      this.music = music
+    }
+    if (this.effects !== effects) {
+      if (this.effects < 0) this.effectsLevel.gain.setValueAtTime(effects / 100, at)
+      else this.effectsLevel.gain.setTargetAtTime(effects / 100, at, .015)
+      this.effects = effects
+    }
+  }
+
+  land(grade: Grade, streak: number, at: number, accent?: Accent) {
+    this.duck(at, 1)
+    scheduleLanding(this.context, grade, streak, at, accent, this.effectsLevel)
+  }
+
+  warn(band: 1 | 2, at: number) {
+    this.duck(at, 2)
+    scheduleWarning(this.context, band, at, this.effectsLevel)
+  }
+
+  wind(flight: Flight, at: number, live = false) {
+    if (live) this.stopAirflow()
+    const stop = scheduleWind(this.context, this.windDuck, flight, at)
+    if (live) this.stopWind = stop
+  }
+
+  stopAirflow() {
+    this.stopWind?.()
+    this.stopWind = undefined
+  }
+
+  private duck(at: number, priority: number) {
+    if (at < this.duckUntil && priority < this.duckPriority) return
+    const strong = priority === 2
+    this.duckPriority = priority
+    this.duckUntil = at + (strong ? .36 : .29)
+    for (const [param, gain] of [[this.musicDuck.gain, strong ? .37 : .66], [this.windDuck.gain, strong ? .18 : .48]] as const) {
+      param.cancelScheduledValues(at)
+      param.setTargetAtTime(gain, at, .009)
+      param.setTargetAtTime(1, this.duckUntil, .075)
+    }
+  }
 }
 
 export class Feedback {
   private context?: AudioContext
-  private noise?: AudioBuffer
-  private ambience?: { gain: GainNode; sources: AudioScheduledSourceNode[]; zone: number }
+  private mix?: SoundMix
+  private shown?: Block
   constructor(readonly settings: Settings, private readonly musicEnabled = () => false) {}
 
   unlock() {
@@ -85,87 +171,53 @@ export class Feedback {
     try {
       const Safari = window as typeof window & { webkitAudioContext?: typeof AudioContext }
       const Context = window.AudioContext || Safari.webkitAudioContext
-      if (Context) this.context ??= new Context()
+      if (Context) {
+        this.context ??= new Context()
+        this.mix ??= new SoundMix(this.context)
+      }
       if (this.context?.state === 'suspended') void this.context.resume().catch(() => undefined)
     } catch { /* Audio is optional on this browser. */ }
   }
 
-  play(grade: Grade, streak: number, accent?: Accent) {
-    if (this.settings.sound && this.context?.state === 'running') {
-      scheduleLanding(this.context, grade, streak, this.context.currentTime, accent)
-    }
-    if (this.settings.vibration && typeof navigator.vibrate === 'function') {
+  play(grade: Grade, streak: number, accent?: Accent, practice = false) {
+    if (this.settings.sound && this.context?.state === 'running') this.mix?.land(grade, streak, this.context.currentTime, accent)
+    if (!practice && this.settings.vibration && typeof navigator.vibrate === 'function') {
       navigator.vibrate(grade === 'FAIL' ? 29 : grade === 'PERFECT' ? 19 : 9)
     }
   }
 
   warn(band: 1 | 2) {
-    if (this.settings.sound && this.context?.state === 'running') {
-      scheduleWarning(this.context, band, this.context.currentTime)
+    if (this.settings.sound && this.context?.state === 'running') this.mix?.warn(band, this.context.currentTime)
+  }
+
+  showBlock(block?: Block) {
+    if (!block || block === this.shown) return
+    if (block.flight?.wind && this.settings.sound && this.context?.state !== 'running') return
+    this.shown = block
+    if (block.flight?.wind && this.settings.sound && this.context?.state === 'running') {
+      this.mix?.wind(block.flight, this.context.currentTime, true)
     }
   }
 
-  wind(flight: Flight) {
-    if (this.settings.sound && this.context?.state === 'running') {
-      const from = flight.inertial ? 116 : 174
-      scheduleTones(this.context, [{ from, to: flight.inertial ? 129 : 92, gain: .04 + Math.abs(flight.wind) * .001,
-        delay: 0, duration: flight.duration / 1000 }], this.context.currentTime)
-    }
-  }
+  quietWind() { this.mix?.stopAirflow() }
 
   atmosphere(zone?: number) {
     const context = this.context
-    if (!context) return
-    const next = this.musicEnabled() ? zone : undefined
-    if (this.ambience?.zone === next) return
+    if (!context || !this.mix || context.state !== 'running') return
     const now = context.currentTime
-    const previous = this.ambience
-    this.ambience = undefined
-    if (previous) {
-      previous.gain.gain.setTargetAtTime(.0001, now, .16)
-      for (const source of previous.sources) source.stop(now + .92)
-    }
-    if (next === undefined) return
-    const gain = context.createGain()
-    gain.gain.value = .0001
-    gain.gain.setTargetAtTime(.12, now, .28)
-    gain.connect(context.destination)
-    const sources: AudioScheduledSourceNode[] = []
-    if (next <= 2) {
-      if (!this.noise) {
-        this.noise = context.createBuffer(1, Math.floor(context.sampleRate * 3.1), context.sampleRate)
-        const samples = this.noise.getChannelData(0)
-        for (let i = 1; i < samples.length; i++) samples[i] = (samples[i - 1] + .024 * (Math.random() * 2 - 1)) / 1.024
-      }
-      const air = context.createBufferSource()
-      air.buffer = this.noise
-      air.loop = true
-      const filter = context.createBiquadFilter()
-      filter.type = next === 2 ? 'bandpass' : 'lowpass'
-      filter.frequency.value = [270, 168, 510][next]
-      air.connect(filter).connect(gain)
-      sources.push(air)
-      air.onended = () => { air.disconnect(); filter.disconnect() }
-    }
-    const chords = [[294, 441], [96, 144], [196, 294], [147, 220, 330], [65.4, 98, 131], [130.8, 196, 293.7]]
-    for (const [i, tone] of chords[next].entries()) {
-      const oscillator = context.createOscillator()
-      const voice = context.createGain()
-      oscillator.frequency.value = tone
-      oscillator.detune.value = i * 1.1
-      voice.gain.value = (next < 3 ? .033 : .1) / (i + 1)
-      oscillator.connect(voice).connect(gain)
-      oscillator.onended = () => { oscillator.disconnect(); voice.disconnect() }
-      sources.push(oscillator)
-    }
-    sources.at(-1)!.addEventListener('ended', () => gain.disconnect())
-    for (const source of sources) source.start()
-    this.ambience = { gain, sources, zone: next }
+    const music = this.musicEnabled() ? this.settings.musicVolume ?? DEFAULT_MUSIC_VOLUME : 0
+    const effects = this.settings.sound ? this.settings.effectsVolume ?? DEFAULT_EFFECTS_VOLUME : 0
+    this.mix.levels(music, effects, now)
+    this.mix.score.change(music > 0 ? zone : undefined, now)
+    this.mix.score.fill(now)
   }
 
   pause() {
-    this.atmosphere()
-    if (this.context?.state === 'running') void this.context.suspend().catch(() => undefined)
+    this.mix?.stopAirflow()
+    if (this.context?.state === 'running') {
+      this.mix?.score.stop(this.context.currentTime)
+      void this.context.suspend().catch(() => undefined)
+    }
     if (this.settings.vibration) navigator.vibrate?.(0)
   }
 }

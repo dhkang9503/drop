@@ -5,6 +5,7 @@ import { PointerInput } from './input/pointer'
 import { Scene, responsiveScene } from './render/scene'
 import { View, type Action } from './ui/view'
 import { Library, download } from './ui/library'
+import { Guide } from './ui/guide'
 import { Playback, Recorder, migrateCheckpoint } from './replay/replay'
 import { PRESSURE_RULES, PERFECT_BONUS, warningBand } from './engine/pressure'
 import { stageFor } from './engine/journey'
@@ -32,8 +33,15 @@ const liveStore = new LiveStore(driver, experiment)
 const usage = new Usage(navigator.webdriver ? 'automation' : 'person', driver, experiment)
 const { settings } = store.profile
 const feedback = new Feedback(settings, () => journey.music)
-const view = new View(document.querySelector('#app')!, action)
+const view = new View(document.querySelector('#app')!, action, (kind, value) => {
+  settings[kind] = value
+  feedback.unlock()
+  store.save()
+})
 const library = new Library(view.stage, journey, launchJourney)
+const guide = new Guide(view.stage, feedback, driver)
+const returning = archive.profile.plays > 0 || archive.legacy.best > 0 || store.profile.plays > 0 || journey.furthest > 0
+view.guideNotice(guide.notice, returning)
 const scene = new Scene(view.canvas)
 responsiveScene(scene, view.stage)
 const motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -97,7 +105,6 @@ function listen() {
     usage.add({ kind: 'aim', ...data, ms })
     if (first && game.score === 0) usage.add({ kind: 'first', ...data, ms: Math.round(at - startedAt) })
     first = false
-    if (game.active?.flight?.wind) feedback.wind(game.active.flight)
     if (store.profile.tutorial && game.session.mode !== 'daily') {
       store.profile.tutorial = false
       store.save()
@@ -137,6 +144,8 @@ function listen() {
 
 function engage(restored = false, runOrigin = 0) {
   input.reset()
+  guide.dismissNotice()
+  view.guideNotice(false, returning)
   inspecting = false
   range.value = '61'
   startedAt = restored ? Math.min(game.time, Math.max(0, runOrigin)) : game.time
@@ -202,6 +211,10 @@ function start(mode: ClassicMode, retry = false) {
 }
 
 function pause() {
+  if (guide.openNow && game.phase === 'HOME') {
+    feedback.pause()
+    return
+  }
   synchronize(performance.now())
   game.pause()
   if (game.phase === 'PAUSED') {
@@ -227,6 +240,12 @@ async function share() {
 
 function action(value: Action) {
   switch (value) {
+    case 'guide':
+      view.configure(false)
+      guide.open()
+      view.guideNotice(false, returning)
+      break
+    case 'dismiss-guide': guide.dismissNotice(); view.guideNotice(false, returning); break
     case 'continue': continueGame(); break
     case 'journey':
       if (liveStore.mode === 'journey') continueGame()
@@ -312,6 +331,7 @@ function frame(now: number) {
   scene.reduceMotion = journey.reducedMotion ?? motion.matches
   if (wasReduced !== scene.reduceMotion || !view.stage.dataset.motion) view.stage.dataset.motion = scene.reduceMotion ? 'reduce' : 'full'
   const wind = phase === 'AIMING' && Boolean(active?.flight?.wind)
+  if (game.phase === 'AIMING') feedback.showBlock(active)
   if (game.phase === 'AIMING' && wind && !journey.windSeen) {
     windHintUntil = game.time + 4200
     journey.windSeen = true
@@ -326,17 +346,19 @@ function frame(now: number) {
     else scene.draw(game, game.phase === 'HOME')
     previous = signature
   }
-  const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : game.zone
+  guide.draw(now, scene.scale, scene.reduceMotion)
+  const musicZone = guide.openNow ? guide.musicWorld :
+    game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : game.zone
   feedback.atmosphere(musicZone)
   view.update(game, store.bestFor(game.session.mode, game.session.day), store.profile.best,
     store.profile.tutorial && game.session.mode !== 'daily', settings,
     liveStore.available || Boolean(store.profile.checkpoint || (!experiment.lab && archive.profile.checkpoint)),
     { best: archive.legacy.best, previous: !experiment.lab ? archive.profile.best : undefined, hasCheckpoint: Boolean(archive.legacy.checkpoint), zone: store.profile.zoneRecord },
     { resumable: Boolean(journey.furthest), windHint: wind && game.time < windHintUntil,
-      inspecting, music: journey.music, motion: scene.reduceMotion }, library.openNow)
+      inspecting, music: journey.music, motion: scene.reduceMotion }, library.openNow || guide.openNow)
   offlineUpdates?.apply()
   requestAnimationFrame(frame)
 }
 
-const offlineUpdates = registerOfflineUpdates(() => game.phase === 'HOME' && !library.openNow && !view.configuring)
+const offlineUpdates = registerOfflineUpdates(() => game.phase === 'HOME' && !library.openNow && !view.configuring && !guide.openNow)
 requestAnimationFrame(frame)

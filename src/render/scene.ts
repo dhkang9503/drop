@@ -2,7 +2,7 @@ import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../eng
 import { randomAt } from '../engine/random'
 import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, fallDistance, overlapWidth, topOf } from '../engine/rules'
 import { paintAurora, paintBackground, skyColors } from './background'
-import { windSignal } from './wind'
+import { windPalette, windSignal } from './wind'
 import { material, smooth } from './palette'
 
 const BASELINE = 500
@@ -45,12 +45,12 @@ export class Scene {
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   }
 
-  draw(game: Game, home = false) {
+  draw(game: Game, home = false, demonstrationWorld?: number) {
     this.lastTime = game.time
     const phase = game.scenePhase
     const resolving = phase === 'RESOLVING' && game.landing?.grade !== 'FAIL'
     const progress = resolving && !this.reduceMotion ? smooth(game.phaseTime / game.cameraMs) : 1
-    const world = home ? 0 : game.zone
+    const world = home ? 0 : demonstrationWorld ?? game.zone
     const transition = !home && game.cleared && !game.cleared.final && phase === 'STAGE_CLEAR'
       ? smooth(game.phaseTime / 880) : 0
     const land = game.landing
@@ -86,7 +86,7 @@ export class Scene {
       this.cameraHeight = 0
     }
     const impact = land && land.grade !== 'FAIL' && phase !== 'RESULT' ? game.time - land.at : Infinity
-    if (game.active && phase === 'AIMING') this.windParticles(game.active)
+    if (game.active && phase === 'AIMING') this.windParticles(game.active, world)
     if (impact < 95 && !this.reduceMotion) {
       this.baseline += Math.sin(impact / 12) * (1 - impact / 95) * (land?.grade === 'PERFECT' ? 2.4 : 1.5)
     }
@@ -149,48 +149,61 @@ export class Scene {
     if (to === 3) paintAurora(c, time, from === to ? 1 : blend)
   }
 
-  private windParticles(block: Block) {
+  private windParticles(block: Block, world: number) {
     const c = this.ctx
     const signal = windSignal(block.flight)
     if (!signal) return
-    const { direction, strength, speed } = signal
-    const y = this.y(topOf(block)) - 13
-    const markerX = clamp(block.x, 32, WIDTH - 32)
+    const { direction, strength, speed, length, count } = signal
+    const { face, edge, haze, alpha } = windPalette(world)
+    const top = this.y(topOf(block))
+    const clearHud = 106
+    const y = top - 16 >= clearHud ? top - 16 : this.y(block.bottom) + 12
+    const markerX = clamp(block.x, 48, WIDTH - 48)
+    const bend = direction * 4
     c.save()
     c.lineCap = 'round'
-    c.strokeStyle = '#ffeccc'
-    c.shadowColor = '#392a59'
-    c.shadowBlur = 3
-    c.lineWidth = 1.35
-    c.globalAlpha = .9
-    const end = markerX + direction * 14
+    c.lineJoin = 'round'
+    const end = markerX + direction * 19
     c.beginPath()
-    c.moveTo(markerX - direction * 3, y)
+    c.moveTo(markerX - direction * 9, y + 2)
+    c.quadraticCurveTo(markerX + bend, y - 4, end, y)
+    c.moveTo(end - direction * 6, y - 5)
     c.lineTo(end, y)
-    c.lineTo(end - direction * 4, y - 3)
-    c.moveTo(end, y)
-    c.lineTo(end - direction * 4, y + 3)
+    c.lineTo(end - direction * 6, y + 4)
     for (let i = 0; i < strength; i++) {
-      const x = markerX - direction * (9 + i * 6)
-      c.moveTo(x, y)
-      c.lineTo(x - direction * 1.8, y)
+      const x = markerX - direction * (16 + i * 7)
+      c.moveTo(x, y + 2)
+      c.lineTo(x - direction * 3, y + 2)
     }
+    c.strokeStyle = edge
+    c.globalAlpha = .68
+    c.lineWidth = 4.2
     c.stroke()
-    c.shadowBlur = 0
-    if (!this.reduceMotion) {
-      c.lineWidth = .9
-      const span = block.width + 77
-      for (let i = 0; i < 4 + strength * 5; i++) {
-        const offset = randomAt(PARTICLE_SEED, i + 510)
-        const t = ((offset + this.lastTime / 1000 * speed / span * direction) % 1 + 1) % 1
-        const x = block.x + (t - .5) * span
-        const h = this.y(topOf(block)) + 13 + (randomAt(PARTICLE_SEED + 5, i + 510) - .5) * 68
-        c.globalAlpha = Math.sin(t * Math.PI) * (.25 + .1 * strength)
-        c.beginPath()
-        c.moveTo(x, h)
-        c.quadraticCurveTo(x - direction * 3, h - 1.3, x - direction * (5 + strength * 3), h - 1)
-        c.stroke()
-      }
+    c.strokeStyle = face
+    c.globalAlpha = alpha
+    c.lineWidth = 2.15
+    c.stroke()
+    const span = block.width + 96
+    const travel = this.reduceMotion ? 0 : this.lastTime / 1000 * speed / span * direction
+    const row = this.reduceMotion ? Math.ceil(count / 2) : count
+    for (let i = 0; i < row; i++) {
+      const offset = randomAt(PARTICLE_SEED, i + 510)
+      const t = ((offset + travel) % 1 + 1) % 1
+      const x = block.x + (t - .5) * span
+      const h = top + 13 + (randomAt(PARTICLE_SEED + 5, i + 510) - .5) * 72
+      const fade = Math.sin(t * Math.PI)
+      if (x < 0 || x > WIDTH || h < clearHud || fade < .12) continue
+      c.beginPath()
+      c.moveTo(x - direction * length, h + 2)
+      c.quadraticCurveTo(x - direction * length * .54, h - 3, x, h)
+      c.strokeStyle = world < 3 ? edge : haze
+      c.globalAlpha = fade * (world < 3 ? .33 : .21)
+      c.lineWidth = 4.0
+      c.stroke()
+      c.strokeStyle = face
+      c.globalAlpha = fade * alpha * (.58 + .09 * strength)
+      c.lineWidth = 1.36
+      c.stroke()
     }
     c.restore()
   }

@@ -8,6 +8,8 @@ import { playBot, type Bot } from '../../src/bots/bots'
 import { CAMERA_MS, FAILURE_RESOLVE_MS, RESULT_CAMERA_MS } from '../../src/engine/game'
 import { seedFrom } from '../../src/engine/random'
 import { CRITICAL_MS, WARN_MS } from '../../src/engine/pressure'
+import { stageFor } from '../../src/engine/journey'
+import { zoneFor } from '../../src/engine/rules'
 import { type Replay } from '../../src/replay/replay'
 import type { Capture } from './player'
 
@@ -46,6 +48,12 @@ const presets = [
     title: 'Perfect earns time', ko: '연속 PERFECT로 조준 시간 확보', en: 'Perfect streak earns more aiming time' },
   { id: 'pressure-wind', pressure: 'wind', bot: 'edge', journey: true, count: 45, finish: false, focus: 33, minWind: 14,
     seconds: 19, title: 'Wind before the deadline', ko: '우주와 은하의 바람 속 타임 프레셔', en: 'Wind and time pressure above Earth and in the galaxy' },
+  { id: 'clarity-wind', pressure: 'wind', bot: 'edge', journey: true, count: 45, finish: false, focus: 33, minWind: 14,
+    seconds: 19, title: 'Follow the wind', ko: '바람을 읽고 제한 시간 안에 착지', en: 'Read the wind and land before the deadline' },
+  { id: 'clarity-asmr', pressure: 'combo', bot: 'perfect', journey: true, count: 13, finish: false, seconds: 17,
+    title: 'A quiet perfect streak', ko: '잔잔한 피아노와 연속 PERFECT', en: 'Quiet piano and a Perfect streak' },
+  { id: 'clarity-journey', pressure: 'combo', bot: 'perfect', journey: true, count: 48, finish: false, seconds: 20,
+    title: 'Six skies, one journey', ko: '지상에서 은하까지 이어지는 여정', en: 'Journey through six skies from Sunset to Milky Way' },
 ] satisfies readonly Preset[]
 type Preset = {
   id: string; bot: Bot; count: number; finish: boolean; seconds: number; title: string; ko: string; en: string;
@@ -63,7 +71,7 @@ function timeline(preset: Preset, replay: Replay, lastAt: number): Anchor[] {
     { game: replay.drops[39].at + 1500, video: 9700 },
     { game: final + 620, video: total },
   ]
-  if (preset.id === 'journey-orbit') {
+  if (preset.id === 'journey-orbit' || preset.id === 'clarity-journey') {
     return [
       { game: 0, video: 0 },
       ...[7, 15, 23, 31, 39, 47].map((drop, index) =>
@@ -136,12 +144,20 @@ async function render(browser: Browser, base: string, preset: Preset) {
   if (!selected?.replay) throw new Error(`No qualified replay for ${preset.id}`)
   const { replay, events } = selected
   const anchors = timeline(preset, replay, events.at(-1)!.at)
-  const cues: Parameters<Capture['audio']>[0] = []
+  const cues: Parameters<Capture['audio']>[0] = [{ time: 0, zone: 0 }]
   let lastLandingCue = -1
+  let lastWindCue = -1
+  let audioZone = 0
   for (const event of events) {
     const time = interpolate(anchors, event.at, 'game', 'video') / 1000
+    const flight = event.block.flight
+    const dropAt = event.at - (flight?.duration ?? 550)
+    const aimAt = event.timing?.aimAt ?? Math.max(0, dropAt - 150)
+    const windAt = interpolate(anchors, aimAt, 'game', 'video') / 1000
+    const zone = (preset.journey ? stageFor : zoneFor)(event.block.n)
+    if (zone !== audioZone) { cues.push({ time: windAt, zone }); audioZone = zone }
+    if (flight?.wind && windAt - lastWindCue > .22) { cues.push({ time: windAt, wind: flight }); lastWindCue = windAt }
     if (event.timing && event.timing.remaining !== null && event.block.flight) {
-      const dropAt = event.at - event.block.flight.duration
       const expiry = dropAt + event.timing.remaining
       for (const [band, margin] of [[1, WARN_MS], [2, CRITICAL_MS]] as const) {
         const warningAt = expiry - margin
@@ -171,7 +187,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
     const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe',
       '-framerate', String(FPS), '-vcodec', 'mjpeg', '-i', 'pipe:0', '-i', wav, '-map', '0:v:0', '-map', '1:a:0',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '2', '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', destination],
+      '-af', 'volume=4dB', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', destination],
     { stdio: ['pipe', 'inherit', 'inherit'] })
     const done = new Promise<void>((res, rej) => {
       ffmpeg.once('error', rej)
@@ -220,7 +236,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
 
 await Promise.all([mkdir(output, { recursive: true }), mkdir(temp, { recursive: true })])
 const wanted = process.argv.slice(2)
-const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : preset.id.startsWith('pressure-'))
+const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : preset.id.startsWith('clarity-'))
 if (!selected.length || wanted.some(id => !presets.find(p => p.id === id))) throw new Error(`Unknown promo clip. Use ${presets.map(p => p.id).join(', ')}`)
 const server = await createServer({ server: { host: '127.0.0.1', port: 4175, strictPort: true } })
 await server.listen()
