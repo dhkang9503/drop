@@ -1,0 +1,47 @@
+import { test, expect } from '@playwright/test'
+import { TouchGame } from './touch'
+
+test('recovers the last landing after reload and persists settings', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '설정' }).tap()
+  await page.getByRole('button', { name: /효과음/ }).tap()
+  await page.getByRole('button', { name: '닫기' }).tap()
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  const touch = await TouchGame.attach(page)
+  await touch.place(1, 222)
+  await expect.poll(() => touch.aimX(2)).not.toBeNull()
+  const spawn = (await touch.aimX(2))!
+  await touch.aim(2, 110)
+  await touch.tap()
+  await page.waitForTimeout(200)
+  await page.reload()
+  await expect(page.locator('#home-best')).toHaveText('1')
+  await page.getByRole('button', { name: '설정' }).tap()
+  await expect(page.getByRole('button', { name: /효과음/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: /진동/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '닫기' }).tap()
+  await page.getByRole('button', { name: '이어서 플레이' }).tap()
+  await touch.score(1)
+  await expect.poll(async () => Math.abs((await touch.aimX(2))! - spawn)).toBeLessThan(1)
+  await expect(page.locator('#hint')).toBeHidden()
+  await touch.place(2, 222)
+  await expect(page.locator('#feedback')).toHaveText('PERFECT')
+})
+
+test('daily seed repeats after restart and daily record remains separate', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'DAILY' }).tap()
+  const touch = await TouchGame.attach(page)
+  await touch.place(1, 180)
+  await expect.poll(() => touch.aimX(2)).not.toBeNull()
+  const spawn = (await touch.aimX(2))!
+  await expect(page.locator('#mode')).toHaveText('DAILY BEST')
+  await expect(page.locator('#hud-best')).toHaveText('1')
+  await page.getByRole('button', { name: '일시정지' }).tap()
+  await page.getByRole('button', { name: '다시 시작' }).tap()
+  await touch.place(1, 180)
+  await expect.poll(async () => Math.abs((await touch.aimX(2))! - spawn)).toBeLessThan(1)
+  await page.getByRole('button', { name: '일시정지' }).tap()
+  await page.getByRole('button', { name: '홈으로' }).tap()
+  await expect(page.locator('#home-best')).toHaveText('0')
+})

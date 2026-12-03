@@ -1,0 +1,36 @@
+name: DROP CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drop-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm run typecheck && npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run build
+      - run: npm run test:production
+      - run: npm run stress
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: drop-test-failure
+          path: |
+            playwright-report/
+            test-results/
+            work/reports/
+          if-no-files-found: ignore

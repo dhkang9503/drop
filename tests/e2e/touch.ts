@@ -1,0 +1,88 @@
+import { expect, type CDPSession, type Page } from '@playwright/test'
+import { HEIGHT, WIDTH, distanceFor, heightFor } from '../../src/engine/rules'
+import { material } from '../../src/render/palette'
+
+type Point = { x: number; y: number }
+
+export class TouchGame {
+  private constructor(readonly page: Page, readonly touch: CDPSession) {}
+
+  static async attach(page: Page) {
+    return new TouchGame(page, await page.context().newCDPSession(page))
+  }
+
+  async stagePoint(x: number, y: number): Promise<Point> {
+    const box = (await this.page.locator('canvas').boundingBox())!
+    return { x: box.x + x * box.width / WIDTH, y: box.y + y * box.height / HEIGHT }
+  }
+
+  async event(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: Point[] = []) {
+    await this.touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map((point, id) => ({ ...point, id, radiusX: 2, radiusY: 2 })),
+    })
+  }
+
+  async tap(x = 180, y = 350) {
+    await this.event('touchStart', [await this.stagePoint(x, y)])
+    await this.event('touchEnd')
+  }
+
+  async swipe(dx: number, dy = 0) {
+    const x = dx < 0 ? 345 : 15
+    const y = dy < 0 ? 402 : 290
+    await this.event('touchStart', [await this.stagePoint(x, y)])
+    for (const step of [.35, .65, 1]) {
+      await this.event('touchMove', [await this.stagePoint(x + dx * step, y + dy * step)])
+    }
+    await this.event('touchEnd')
+  }
+
+  async blockAt(n: number, y: number) {
+    const color = material(n).face.match(/\d+/g)!.map(Number)
+    return this.page.locator('canvas').evaluate((canvas: HTMLCanvasElement, { y, color, width, height }) => {
+      const pixels = canvas.getContext('2d')!.getImageData(0, Math.floor(y * canvas.height / height), canvas.width, 1).data
+      let start = -1
+      let last = -1
+      for (let x = 0; x < canvas.width; x++) {
+        const i = x * 4
+        if (Math.abs(pixels[i] - color[0]) + Math.abs(pixels[i + 1] - color[1]) + Math.abs(pixels[i + 2] - color[2]) <= 2) {
+          if (start < 0) start = x
+          last = x
+        }
+      }
+      if (last - start < 3) return null
+      return (start + last + 1) * width / canvas.width / 2
+    }, { y, color, width: WIDTH, height: HEIGHT })
+  }
+
+  async aimX(n: number) {
+    const y = 500 - distanceFor(n) - heightFor(n) / 2
+    // The rendered flat face omits its right bevel from the face-color scan.
+    const faceX = await this.blockAt(n, y)
+    return faceX === null ? null : faceX + heightFor(n) * .15
+  }
+
+  async aim(n: number, x: number) {
+    await expect.poll(() => this.aimX(n)).not.toBeNull()
+    const dx = x - (await this.aimX(n))!
+    if (Math.abs(dx) >= 8.5) await this.swipe(dx)
+    else if (Math.abs(dx) > 1.5) {
+      const shift = x > 180 ? -25 : 25
+      await this.swipe(shift)
+      await expect.poll(async () => Math.abs((await this.aimX(n))! - x)).toBeGreaterThan(10)
+      await this.swipe(dx - shift)
+    }
+    await expect.poll(async () => Math.abs((await this.aimX(n))! - x)).toBeLessThan(1.6)
+  }
+
+  async score(n: number) {
+    await expect(this.page.locator('#score')).toHaveText(String(n))
+  }
+
+  async place(n: number, x: number) {
+    await this.aim(n, x)
+    await this.tap()
+    await this.score(n)
+  }
+}
