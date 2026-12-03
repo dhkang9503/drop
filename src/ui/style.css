@@ -216,3 +216,54 @@ button:active { transform: translateY(1px); }
 .material-sample.heavy { background-image: repeating-linear-gradient(144deg, #ffebd050 0 1px, transparent 1px 5px); }
 .material-sample.light { background-image: repeating-linear-gradient(144deg, #fff9 0 1px, transparent 1px 10px); }
 .help-note { color: #f0d5d3; font-size: 11px; line-height: 1.45; margin-bottom: 0; }
+
+.aim-timer {
+  --timer-spent: 0%;
+  --timer-extra: 0%;
+  --timer-color: #ffe6b4;
+  position: relative;
+  width: 88px;
+  height: 6px;
+  margin-top: 8px;
+}
+.aim-track {
+  position: absolute;
+  inset: 1px 0;
+  border-radius: 6px;
+  box-shadow: 0 0 7px #38283d62;
+  background: #f5dab64f;
+}
+.aim-light {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  clip-path: inset(0 var(--timer-spent) 0 0);
+  background: linear-gradient(to right, var(--timer-color) calc(100% - var(--timer-extra)), #fff5db 0);
+}
+.aim-timer[data-band="ready"] .aim-light { opacity: .72; }
+.aim-timer[data-band="1"] { --timer-color: #ffc079; }
+.aim-timer[data-band="2"] { --timer-color: #ff817b; }
+.aim-timer:is([data-band="1"],[data-band="2"]) .aim-track { box-shadow: 0 0 8px color-mix(in srgb, var(--timer-color) 37%, transparent); }
+.aim-timer[data-band="spent"] .aim-track {
+  background: rgba(255, 146, 127, calc(var(--spent-alpha, 0) * .63));
+  box-shadow: 0 0 8px #f48c7860;
+}
+.aim-timer[data-band="spent"] .aim-light { display: none; }
+.timer-bonus {
+  position: absolute;
+  top: -4px;
+  left: calc(100% + 6px);
+  color: #fff2cf;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+  text-shadow: 0 0 9px #ffc991, 0 1px 3px #251834;
+  animation: timer-bonus .6s ease-out both;
+}
+@keyframes timer-bonus {
+  from { transform: translateX(-4px); opacity: .5; }
+  33% { transform: none; opacity: 1; }
+  to { transform: translateX(3px); opacity: .8; }
+}
+.hud:has(.aim-timer:not([hidden])) .feedback { top: 92px; }
+.hud:has(.stage-dots:not([hidden])):has(.aim-timer:not([hidden])) .feedback { top: 107px; }

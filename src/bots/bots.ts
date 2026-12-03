@@ -1,5 +1,6 @@
 import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { type Choice, JOURNEY_RULES, STAGE_CLEAR_MS } from '../engine/journey'
+import { PRESSURE_RULES, type Pressure } from '../engine/pressure'
 import { randomAt } from '../engine/random'
 import { type Rules, DEFAULT_RULES, WIDTH, aimInBounds, clamp, keepInBounds, landingWindow, overlapFor, zoneFor } from '../engine/rules'
 import { type Replay, Recorder, stats } from '../replay/replay'
@@ -7,9 +8,10 @@ import { type Replay, Recorder, stats } from '../replay/replay'
 export type Bot = 'perfect' | 'skilled' | 'casual' | 'edge' | 'fail' | 'random' | 'left-edge' | 'right-edge'
   | 'sculpt' | 'wind-exact' | 'wind-direction' | 'wind-inexact' | 'special'
 export type Accuracy = { sigma: number; lapse: number; outlier: number }
+export type AimPlan = (game: Game, target: number) => { aim: number; think: number; wait?: number }
 type Options = {
   bot: Bot; seed: number; limit: number; failAt?: number; rules?: Readonly<Rules>;
-  journey?: boolean; choice?: Choice; accuracy?: Accuracy; record?: boolean; observe?: boolean; frameSteps?: readonly number[]; best?: number; thinkMs?: number;
+  pressure?: Pressure; plan?: AimPlan; journey?: boolean; choice?: Choice; accuracy?: Accuracy; record?: boolean; observe?: boolean; frameSteps?: readonly number[]; best?: number; thinkMs?: number;
 }
 
 export const ACCURACY = {
@@ -83,8 +85,8 @@ function target(game: Game, options: Options) {
 }
 
 export function playBot(options: Options): { game: Game; replay?: Replay; events: Landing[] } {
-  const game = new Game(options.rules ?? (options.journey ? JOURNEY_RULES : DEFAULT_RULES))
-  const session = { seed: options.seed >>> 0, mode: options.journey ? 'journey' as const : 'normal' as const, best: options.best }
+  const game = new Game(options.rules ?? (options.pressure ? PRESSURE_RULES : options.journey ? JOURNEY_RULES : DEFAULT_RULES))
+  const session = { seed: options.seed >>> 0, mode: options.journey ? 'journey' as const : 'normal' as const, best: options.best, ...(options.pressure ? { pressure: options.pressure } : {}) }
   const events: Landing[] = []
   const recorder = options.record ? new Recorder(session) : undefined
   let replay: Replay | undefined
@@ -92,7 +94,7 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
   game.start(session)
   if (recorder) {
     game.onAim = (x, at) => recorder.aim(x, at)
-    game.onDrop = (x, at) => recorder.drop(x, at)
+    game.onDrop = (x, at, timing) => recorder.drop(x, at, timing)
     game.onGate = (kind, at) => recorder.gate(kind, at)
   }
   if (recorder || options.observe) game.onLanding = landing => {
@@ -110,7 +112,17 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
     const block = game.active!
     const aim = aimInBounds(target(game, options), block.width, game.rules)
     const start = block.x
-    if (recorder) {
+    if (options.plan) {
+      const plan = options.plan(game, aim)
+      const destination = aimInBounds(plan.aim, block.width, game.rules)
+      const wait = Math.min(plan.think, plan.wait ?? 0)
+      game.tick(Math.min(wait, game.aimTimer?.remaining ?? Infinity))
+      const moves = 12
+      for (let step = 1; step <= moves && game.phase === 'AIMING'; step++) {
+        game.tick(Math.min((plan.think - wait) / moves, game.aimTimer?.remaining ?? Infinity))
+        if (game.phase === 'AIMING') game.aimBy(start + (destination - start) * step / moves - block.x)
+      }
+    } else if (recorder) {
       game.tick(block.n === 1 ? 350 : 35)
       for (let step = 1; step <= 9; step++) {
         game.tick(11)
@@ -120,7 +132,7 @@ export function playBot(options: Options): { game: Game; replay?: Replay; events
       }
       game.tick(28)
     } else if (options.thinkMs !== undefined) game.tick(options.thinkMs + Math.abs(aim - start) * 2)
-    game.aimBy(aim - block.x)
+    if (!options.plan) game.aimBy(aim - block.x)
     game.drop()
     if (!options.frameSteps) game.tick(game.fallDuration + game.cameraMs + 1e-6)
     else {

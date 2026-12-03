@@ -12,6 +12,7 @@ const browser = await chromium.launch({ executablePath: process.env.DROP_CHROMIU
 const versions = { browser: browser.version(), platform: platform(), architecture: arch(), cpu: cpus()[0]?.model }
 const reports = []
 
+const gestureCount = 44
 const percentile = (sample: number[], n: number) => {
   const sorted = sample.slice().sort((a, b) => a - b)
   return Number(sorted[Math.ceil(sorted.length * n) - 1]?.toFixed(2))
@@ -59,7 +60,7 @@ try {
       const start = await game.stagePoint(160, 340)
       const delta = (await game.stagePoint(176, 340)).x - start.x
       await page.evaluate(() => { const m = (window as MeasuredWindow).measured; m.enabled = m.tracking = true })
-      for (let i = 0; i < 100; i++) {
+      for (let i = 0; i < gestureCount; i++) {
         await game.event('touchStart', [start])
         await game.event('touchMove', [{ x: start.x + (i % 2 === 0 ? delta : -delta), y: start.y }])
         await page.waitForFunction(count => (window as MeasuredWindow).measured.input.length >= count, i + 1, { timeout: 2000 })
@@ -72,7 +73,7 @@ try {
         m.enabled = false
         return m
       })
-      if (values.input.length < 95 || values.frames.length < 400) throw new Error(`Too few samples for ${model}`)
+      if (values.input.length < gestureCount || values.frames.length < 400) throw new Error(`Too few samples for ${model}`)
       const fps = values.frames.length / (values.frames.reduce((sum, ms) => sum + ms, 0) / 1000)
       reports.push({ model, viewport: page.viewportSize(), dpr: devices[model].deviceScaleFactor,
         samples: values.input.length, inputCanvasP50Ms: percentile(values.input, .5), inputCanvasP95Ms: percentile(values.input, .95),
@@ -84,6 +85,6 @@ try {
 
 await mkdir(output, { recursive: true })
 const report = { environment: 'Headless desktop Chromium with mobile touch and viewport emulation',
-  versions, url, measurement: 'Browser pointermove timeStamp to first changed-block Canvas fill; rAF intervals during 100 gestures and 13 drops. Canvas write is a software proxy for display latency.', reports }
+  versions, url, measurement: 'Browser pointermove timeStamp to first changed-block Canvas fill; rAF intervals during 44 gestures and 13 drops. Canvas write is a software proxy for display latency.', reports }
 await writeFile(`${output}/performance.json`, JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))

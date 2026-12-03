@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { TouchGame } from './touch'
 
 test('relative swipes, tap classification, locked fall, camera and restart', async ({ page }, info) => {
-  await page.goto('/')
+  await page.goto('/?pressure=control&seed=107')
   await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   const game = await TouchGame.attach(page)
   await expect(page.getByText('좌우로 움직이고, 탭해서 떨어뜨리세요.')).toBeVisible()
@@ -24,10 +24,16 @@ test('relative swipes, tap classification, locked fall, camera and restart', asy
   await game.score(0)
   await expect.poll(async () => Math.abs((await game.aimX(1))! - before)).toBeLessThan(1)
 
-  await game.tap()
+  const farPoint = await game.stagePoint(108, 340)
+  // Send the duplicate tap and swipe before any DOM reads can carry the sequence into the next block.
+  await game.event('touchStart', [point])
+  await game.event('touchEnd')
+  await game.event('touchStart', [point])
+  await game.event('touchEnd')
+  await game.event('touchStart', [point])
+  await game.event('touchMove', [farPoint])
+  await game.event('touchEnd')
   await expect(page.locator('#hint')).toBeHidden()
-  await game.tap()
-  await game.swipe(-70)
   await game.score(1)
   await expect.poll(async () => (await game.blockAt(1, 514)) ?? 0).toBeGreaterThan(230)
   await expect.poll(() => game.aimX(2)).not.toBeNull()
@@ -44,7 +50,7 @@ test('relative swipes, tap classification, locked fall, camera and restart', asy
 })
 
 test('perfect streak, close call and pause freezes the visible falling frame', async ({ page }, info) => {
-  await page.goto('/')
+  await page.goto('/?pressure=control')
   await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   const game = await TouchGame.attach(page)
   await game.tap()

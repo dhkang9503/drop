@@ -5,7 +5,12 @@ import { PointerInput } from './input/pointer'
 import { Scene, responsiveScene } from './render/scene'
 import { View, type Action } from './ui/view'
 import { Library, download } from './ui/library'
-import { Playback, Recorder } from './replay/replay'
+import { Playback, Recorder, migrateCheckpoint } from './replay/replay'
+import { PRESSURE_RULES, PERFECT_BONUS, warningBand } from './engine/pressure'
+import { stageFor } from './engine/journey'
+import { zoneFor } from './engine/rules'
+import { experimentFrom } from './storage/experiments'
+import { LiveStore } from './storage/live'
 import { Store } from './storage/store'
 import { JourneyStore } from './storage/journey'
 import { Usage } from './storage/usage'
@@ -16,12 +21,15 @@ function localDriver() {
   try { return window.localStorage } catch { return undefined }
 }
 
-let game = new Game()
+let game = new Game(PRESSURE_RULES)
 let recorder = new Recorder(game.session)
 const driver = localDriver()
-const store = new Store(driver)
-const journey = new JourneyStore(driver)
-const usage = new Usage(navigator.webdriver ? 'automation' : 'person', driver)
+const experiment = experimentFrom(location.search)
+const archive = new Store(driver)
+const store = new Store(driver, utcDay, experiment)
+const journey = new JourneyStore(driver, experiment)
+const liveStore = new LiveStore(driver, experiment)
+const usage = new Usage(navigator.webdriver ? 'automation' : 'person', driver, experiment)
 const { settings } = store.profile
 const feedback = new Feedback(settings, () => journey.music)
 const view = new View(document.querySelector('#app')!, action)
@@ -37,42 +45,75 @@ let followedStage: number | undefined
 let windHintUntil = 0
 let previous = ''
 let inspecting = false
+let snapshotAt = -Infinity
+let warnedBlock = 0
+let warnedBand = 0
+let ended = false
 range.addEventListener('input', () => { previous = '' })
 motion.addEventListener('change', () => { previous = '' })
 
 const input = new PointerInput(view.canvas, {
   canAim: () => game.phase === 'AIMING' && !library.openNow,
   scale: () => scene.scale,
+  sync: at => synchronize(Math.min(at, performance.now())),
+  touch: () => { game.touchAim(); feedback.unlock() },
   move: dx => game.aimBy(dx),
-  drop: () => {
-    const ms = Math.round(game.phaseTime)
-    const stage = game.isJourney ? game.stage : undefined
-    const data = { mode: game.session.mode, block: game.score + 1, stage }
-    usage.add({ kind: 'aim', ...data, ms })
-    if (first && game.score === 0) usage.add({ kind: 'first', ...data, ms: Math.round(game.time - startedAt) })
-    first = false
-    feedback.unlock()
-    game.drop()
-  },
+  drop: () => game.drop(),
 })
+
+function synchronize(now: number) {
+  const ms = Math.max(0, now - since)
+  since = Math.max(now, since)
+  if (game.phase !== 'HOME' && game.phase !== 'PAUSED' && game.phase !== 'RESULT') usage.elapsed(game.session.mode, ms)
+  game.tick(ms)
+}
+
+function saveLive() {
+  if (game.phase === 'HOME' || game.scenePhase === 'RESULT' || ended || game.cleared?.final) return
+  liveStore.save({ ...recorder.capture(game), runOrigin: startedAt })
+  snapshotAt = game.time
+}
+
+function endRun(outcome: 'failed' | 'cleared' | 'abandoned') {
+  if (ended || game.phase === 'HOME') return
+  ended = true
+  usage.add({ kind: 'run-end', outcome, mode: game.session.mode, ms: Math.round(Math.max(0, game.time - startedAt)) })
+}
 
 function listen() {
   game.onAim = (x, at) => recorder.aim(x, at)
   game.onGate = (kind, at) => {
     recorder.gate(kind, at)
     if (kind !== 'skip') usage.add({ kind: 'choice', stage: game.stage, choice: kind })
+    saveLive()
   }
-  game.onStageStart = stage => recordStage(stage)
-  game.onDrop = (x, at) => {
-    recorder.drop(x, at)
+  game.onStageStart = stage => { recordStage(stage); saveLive() }
+  game.onDrop = (x, at, timing) => {
+    input.reset()
+    recorder.drop(x, at, timing)
+    const stage = game.isJourney ? game.stage : undefined
+    const data = { mode: game.session.mode, block: game.score + 1, stage }
+    const ms = Math.round(at - (timing?.aimAt ?? at))
+    usage.add({ kind: 'aim', ...data, ms })
+    if (first && game.score === 0) usage.add({ kind: 'first', ...data, ms: Math.round(at - startedAt) })
+    first = false
     if (game.active?.flight?.wind) feedback.wind(game.active.flight)
-    if (store.profile.tutorial) {
+    if (store.profile.tutorial && game.session.mode !== 'daily') {
       store.profile.tutorial = false
       store.save()
     }
+    saveLive()
   }
   game.onLanding = landing => {
     const replay = recorder.confirmed(game)
+    if (landing.timing) {
+      const { aimAt, automatic, bonus, remaining } = landing.timing
+      const dropAt = game.time - (landing.block.flight?.duration ?? 0)
+      const ms = Math.max(0, dropAt - aimAt)
+      const zone = game.isJourney ? stageFor(landing.block.n) : zoneFor(landing.block.n)
+      usage.add({ kind: 'land', zone, mode: game.session.mode, ms: Math.round(ms), automatic, grade: landing.grade,
+        bonus, used: bonus && remaining !== null && remaining < PERFECT_BONUS })
+    }
     if (game.isJourney) {
       if (game.cleared) {
         const { stage } = game.cleared
@@ -85,23 +126,32 @@ function listen() {
         usage.add({ kind: 'stage-fail', stage: game.stage })
       }
     } else store.confirmed(replay)
+    if (landing.grade === 'FAIL' || game.cleared?.final) {
+      endRun(landing.grade === 'FAIL' ? 'failed' : 'cleared')
+      liveStore.clear()
+    } else saveLive()
     feedback.play(landing.grade, landing.streak, { ...landing, nearRecord: game.nearRecord,
       stars: game.cleared?.stars, weight: landing.block.flight?.weight })
   }
 }
 
-function engage() {
+function engage(restored = false, runOrigin = 0) {
   input.reset()
   inspecting = false
   range.value = '61'
-  startedAt = game.time
-  first = true
+  startedAt = restored ? Math.min(game.time, Math.max(0, runOrigin)) : game.time
+  first = !restored || Boolean(store.profile.tutorial && game.score === 0)
   followedStage = undefined
   windHintUntil = 0
+  snapshotAt = -Infinity
+  warnedBlock = 0
+  warnedBand = 0
+  ended = false
   previous = ''
   since = performance.now()
   listen()
   feedback.unlock()
+  saveLive()
 }
 
 function recordStage(stage: number) {
@@ -112,8 +162,8 @@ function recordStage(stage: number) {
 
 function launchJourney(stage = journey.furthest, retry = false) {
   const restored = journey.restore(stage)
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0]
-  game = restored?.game ?? journey.start(seed)
+  const seed = experiment.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]
+  game = restored?.game ?? journey.start(seed, store.profile.tutorial && !retry)
   recorder = new Recorder(game.session, restored?.replay)
   engage()
   if (retry) usage.add({ kind: 'retry', stage: game.stage })
@@ -121,34 +171,43 @@ function launchJourney(stage = journey.furthest, retry = false) {
 }
 
 function continueGame() {
-  const checkpoint = store.profile.checkpoint
-  if (!checkpoint || checkpoint.session.mode === 'journey') return
+  const live = liveStore.restore()
+  if (live) {
+    game = live.game
+    recorder = new Recorder(game.session, live.live.replay, live.live)
+    engage(true, live.live.runOrigin)
+    return
+  }
+  const previous = store.profile.checkpoint ?? (!experiment.lab ? archive.profile.checkpoint : undefined)
+  if (!previous || previous.session.mode === 'journey') return
   try {
+    const checkpoint = previous.version === game.rules.version ? previous : migrateCheckpoint(previous, experiment.preset)
     game = Playback.restore(checkpoint)
     recorder = new Recorder(game.session, checkpoint)
-    engage()
+    engage(true)
   } catch {
-    store.profile.checkpoint = undefined
-    store.save()
-    start(checkpoint.session.mode)
+    start(previous.session.mode)
   }
 }
 
-function start(mode: ClassicMode) {
+function start(mode: ClassicMode, retry = false) {
   const day = mode === 'daily' ? utcDay() : undefined
-  const seed = day ? dailySeed(day) : crypto.getRandomValues(new Uint32Array(1))[0]
-  game = new Game()
-  game.start({ seed, mode, day, best: store.bestFor(mode, day) })
+  const seed = day ? dailySeed(day) : experiment.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]
+  game = new Game(PRESSURE_RULES)
+  game.start({ seed, mode, day, best: store.bestFor(mode, day), pressure: experiment.preset,
+    grace: mode !== 'daily' && store.profile.tutorial && !retry })
   recorder = new Recorder(game.session)
   engage()
   store.begin()
 }
 
 function pause() {
+  synchronize(performance.now())
   game.pause()
   if (game.phase === 'PAUSED') {
     input.reset()
     feedback.pause()
+    saveLive()
   }
   usage.save()
 }
@@ -169,18 +228,27 @@ async function share() {
 function action(value: Action) {
   switch (value) {
     case 'continue': continueGame(); break
-    case 'journey': if (journey.stars.every(stars => stars > 0)) library.open('stages'); else launchJourney(); break
+    case 'journey':
+      if (liveStore.mode === 'journey') continueGame()
+      else if (journey.stars.every(stars => stars > 0)) library.open('stages')
+      else launchJourney()
+      break
     case 'play': start('normal'); break
     case 'daily': start('daily'); break
     case 'restart': {
+      const retry = game.phase === 'RESULT' && game.landing?.grade === 'FAIL'
+      if (retry) usage.add({ kind: 'retry-run', mode: game.session.mode })
+      else endRun('abandoned')
       if (game.session.mode === 'journey') {
         // A paused stage-clear has already committed its completion.
         const stage = game.cleared && !game.cleared.final ? game.cleared.stage + 1 : game.stage
-        launchJourney(stage, game.phase === 'RESULT' && game.landing?.grade === 'FAIL')
-      } else start(game.session.mode)
+        launchJourney(stage, retry)
+      } else start(game.session.mode, true)
       break
     }
     case 'home':
+      saveLive()
+      endRun('abandoned')
       input.reset()
       feedback.pause()
       game.home()
@@ -220,14 +288,24 @@ function action(value: Action) {
 }
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
-window.addEventListener('blur', () => { if (document.hidden) pause() })
-window.addEventListener('pagehide', () => usage.save())
+window.addEventListener('blur', pause)
+window.addEventListener('pagehide', () => { synchronize(performance.now()); saveLive(); usage.save() })
 
 function frame(now: number) {
-  const ms = Math.max(0, now - since)
-  if (game.phase !== 'HOME' && game.phase !== 'PAUSED' && game.phase !== 'RESULT') usage.elapsed(game.session.mode, ms)
-  game.tick(ms)
-  since = now
+  synchronize(now)
+  if (game.time - snapshotAt >= 500 && game.phase !== 'PAUSED' && game.phase !== 'HOME') saveLive()
+  const timer = game.aimTimer
+  if (timer && !timer.grace && game.phase === 'AIMING') {
+    if (warnedBlock !== timer.block) {
+      warnedBlock = timer.block
+      warnedBand = 0
+    }
+    const band = warningBand(timer.remaining)
+    if (band > warnedBand) {
+      warnedBand = band
+      if (band) feedback.warn(band as 1 | 2)
+    }
+  }
   const active = game.active
   const phase = game.scenePhase
   const wasReduced = scene.reduceMotion
@@ -251,8 +329,9 @@ function frame(now: number) {
   const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : game.zone
   feedback.atmosphere(musicZone)
   view.update(game, store.bestFor(game.session.mode, game.session.day), store.profile.best,
-    store.profile.tutorial, settings, Boolean(store.profile.checkpoint),
-    { best: store.legacy.best, hasCheckpoint: Boolean(store.legacy.checkpoint), zone: store.profile.zoneRecord },
+    store.profile.tutorial && game.session.mode !== 'daily', settings,
+    liveStore.available || Boolean(store.profile.checkpoint || (!experiment.lab && archive.profile.checkpoint)),
+    { best: archive.legacy.best, previous: !experiment.lab ? archive.profile.best : undefined, hasCheckpoint: Boolean(archive.legacy.checkpoint), zone: store.profile.zoneRecord },
     { resumable: Boolean(journey.furthest), windHint: wind && game.time < windHintUntil,
       inspecting, music: journey.music, motion: scene.reduceMotion }, library.openNow)
   offlineUpdates?.apply()

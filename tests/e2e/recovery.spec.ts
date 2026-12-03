@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { TouchGame } from './touch'
 
-test('recovers the last landing after reload and persists settings', async ({ page }) => {
+test('recovers the in-progress aim after reload and persists settings', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '설정' }).tap()
   await page.getByRole('button', { name: /효과음/ }).tap()
@@ -10,10 +10,8 @@ test('recovers the last landing after reload and persists settings', async ({ pa
   const touch = await TouchGame.attach(page)
   await touch.place(1, 222)
   await expect.poll(() => touch.aimX(2)).not.toBeNull()
-  const spawn = (await touch.aimX(2))!
-  await touch.aim(2, 110)
-  await touch.tap()
-  await page.waitForTimeout(200)
+  await touch.aim(2, 222)
+  const aim = (await touch.aimX(2))!
   await page.reload()
   await expect(page.locator('#home-best')).toHaveText('1')
   await page.getByRole('button', { name: '설정' }).tap()
@@ -22,7 +20,7 @@ test('recovers the last landing after reload and persists settings', async ({ pa
   await page.getByRole('button', { name: '닫기' }).tap()
   await page.getByRole('button', { name: '이어서 플레이' }).tap()
   await touch.score(1)
-  await expect.poll(async () => Math.abs((await touch.aimX(2))! - spawn)).toBeLessThan(1)
+  await expect.poll(async () => Math.abs((await touch.aimX(2))! - aim)).toBeLessThan(1)
   await expect(page.locator('#hint')).toBeHidden()
   await touch.place(2, 222)
   await expect(page.locator('#feedback')).toHaveText('PERFECT')

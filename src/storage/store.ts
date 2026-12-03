@@ -1,5 +1,7 @@
 import type { Settings } from '../audio/sound'
 import { utcDay } from '../engine/random'
+import { PRESSURE_VERSION } from '../engine/pressure'
+import { experimentKey, type Experiment } from './experiments'
 import { RULE_VERSION, zoneFor } from '../engine/rules'
 import { type Replay, validReplay } from '../replay/replay'
 
@@ -60,8 +62,15 @@ function prefs(profile: Profile, input?: Record<string, unknown>) {
 export class Store {
   readonly profile = defaults()
   readonly legacy: LegacyRecord
+  private readonly key: string
 
-  constructor(private readonly driver?: Driver, private readonly today = utcDay) {
+  constructor(private readonly driver?: Driver, private readonly today = utcDay, private readonly experiment?: Experiment) {
+    this.key = experiment ? `drop.profile.v4.${experimentKey(experiment)}` : KEY
+    if (experiment) {
+      this.profile.version = PRESSURE_VERSION
+      prefs(this.profile, load(driver, experiment.lab ? 'drop.profile.v4.standard' : KEY))
+      this.profile.tutorial = true
+    }
     const old = load(driver, LEGACY_KEY)
     const legacy = old?.version === 1 || old?.version === 0 ? old : undefined
     this.legacy = {
@@ -69,10 +78,10 @@ export class Store {
       checkpoint: validReplay(legacy?.checkpoint) && legacy.checkpoint.version === 1 ? legacy.checkpoint : undefined,
     }
 
-    const input = load(driver, KEY)
-    if (input?.version !== RULE_VERSION) {
+    const input = load(driver, this.key)
+    if (input?.version !== this.profile.version) {
       // Keep the original storage key intact, including v1 checkpoints and replays.
-      prefs(this.profile, legacy)
+      if (!experiment) prefs(this.profile, legacy)
       return
     }
     const profile = this.profile
@@ -81,7 +90,7 @@ export class Store {
     profile.plays = count(input.plays)
     profile.zoneRecord = Math.min(5, count(input.zoneRecord))
     profile.daily = last30(input.daily, today())
-    const current = (value: unknown): value is Replay => validReplay(value) && value.version === RULE_VERSION
+    const current = (value: unknown): value is Replay => validReplay(value) && value.version === profile.version && (!experiment || value.session.pressure === experiment.preset)
     if (current(input.checkpoint) && !input.checkpoint.result.failed) profile.checkpoint = input.checkpoint
     if (current(input.recent) && input.recent.result.failed) profile.recent = input.recent
     if (current(input.bestReplay)) profile.bestReplay = input.bestReplay
@@ -101,16 +110,16 @@ export class Store {
   }
 
   confirmed(replay: Replay) {
-    if (replay.version !== RULE_VERSION) return
+    if (replay.version !== this.profile.version || (this.experiment && replay.session.pressure !== this.experiment.preset)) return
     const { profile } = this
     const { result, session } = replay
     profile.zoneRecord = Math.max(profile.zoneRecord, zoneFor(result.score + 1))
-    if (session.mode === 'normal' && result.score >= profile.best) {
+    if (session.mode === 'normal' && !session.historical && result.score >= profile.best) {
       profile.best = result.score
       if (!result.failed && result.score > 0) profile.bestReplay = replay
       else if (result.failed && result.score > 0 &&
         profile.bestReplay?.session.seed === session.seed) profile.bestReplay = replay
-    } else if (session.mode === 'daily' && session.day) {
+    } else if (session.mode === 'daily' && session.day && !session.historical) {
       profile.daily[session.day] = Math.max(result.score, profile.daily[session.day] ?? 0)
     }
     if (result.failed) {
@@ -123,7 +132,7 @@ export class Store {
   save() {
     try {
       this.profile.daily = last30(this.profile.daily, this.today())
-      this.driver?.setItem(KEY, JSON.stringify(this.profile))
+      this.driver?.setItem(this.key, JSON.stringify(this.profile))
     } catch { /* The active run and preferences stay usable in memory. */ }
   }
 }

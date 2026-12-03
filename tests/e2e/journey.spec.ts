@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { Game } from '../../src/engine/game'
+import { aimLimit } from '../../src/engine/pressure'
 import { JOURNEY_RULES, STAGE_CLEAR_MS, WORLDS } from '../../src/engine/journey'
 import { compensatedAim } from '../../src/bots/bots'
 import { TouchGame } from './touch'
@@ -9,10 +10,11 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
   test.setTimeout(235_000)
   const applicationErrors: string[] = []
   page.on('pageerror', error => applicationErrors.push(error.message))
-  await page.goto('/')
+  // The long flow exercises every timed world. The dedicated pressure test covers the Standard deadline.
+  await page.goto('/?pressure=relaxed&seed=107')
   await page.screenshot({ path: info.outputPath('home.png'), scale: 'css' })
   await page.getByRole('button', { name: /^JOURNEY/ }).tap()
-  const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.journey.v3')!).checkpoints[0].seed as number)
+  const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.journey.v4.lab.relaxed.seed107')!).checkpoints[0].seed as number)
   let touch = await TouchGame.attach(page)
   const model = new Game(JOURNEY_RULES)
   model.start({ seed, mode: 'journey' })
@@ -22,32 +24,37 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
   for (let n = 1; n <= 48; n++) {
     if (model.phase === 'CHOOSING') {
       await expect(page.locator('#choice')).toBeVisible()
+      await expect(page.locator('#aim-timer')).toBeHidden()
       const choice = choiceCount++ % 2 ? 'small' : 'large'
       if (choiceCount === 1) await page.screenshot({ path: info.outputPath('choice.png'), scale: 'css' })
       await page.locator(`[data-action="${choice}"]`).tap()
       model.choose(choice)
     }
     const { weight, wind } = model.active!.flight!
+    if (n === 25) {
+      // Aim away immediately: a slow runner must not get an automatic success before the deliberate miss.
+      await expect.poll(() => touch.aimX(n, weight)).not.toBeNull()
+      await touch.swipe(-327)
+      await touch.tap()
+      await expect(page.locator('#result')).toBeVisible()
+      await expect(page.locator('#result-score')).toHaveText('24')
+      await page.getByRole('button', { name: '이 스테이지 재도전' }).tap()
+      await touch.score(24)
+      await page.waitForTimeout(1050)
+      const elapsedAim = Number((await page.locator('#aim-timer').getAttribute('aria-valuetext'))?.match(/\d+/)?.[0])
+      await page.reload()
+      touch = await TouchGame.attach(page)
+      await page.getByRole('button', { name: /^JOURNEY.*이어가기/ }).tap()
+      await touch.score(24)
+      const resumedAim = Number((await page.locator('#aim-timer').getAttribute('aria-valuetext'))?.match(/\d+/)?.[0])
+      expect(resumedAim).toBeLessThanOrEqual(elapsedAim)
+    }
     await touch.aim(n, compensatedAim(model), weight)
     if ((n - 1) % 8 === 0) {
       const world = WORLDS[model.zone]
       await expect(page.locator('#hud-zone')).toHaveText(world.label)
-      if (n === 25) {
-        const before = await touch.aimX(n, weight)
-        await touch.swipe(-327)
-        await touch.swipe(-327)
-        await touch.tap()
-        await expect(page.locator('#result')).toBeVisible()
-        await expect(page.locator('#result-score')).toHaveText('24')
-        await page.getByRole('button', { name: '이 스테이지 재도전' }).tap()
-        await touch.score(24)
-        await touch.aim(n, before!, weight)
-        await page.reload()
-        touch = await TouchGame.attach(page)
-        await page.getByRole('button', { name: /^JOURNEY.*이어가기/ }).tap()
-        await touch.score(24)
-        await touch.aim(n, compensatedAim(model), weight)
-      }
+      await expect(page.locator('#aim-timer')).toHaveAttribute('aria-valuemax',
+        String(aimLimit(model.zone, 'relaxed', n !== 1)))
       await page.screenshot({ path: info.outputPath(`world-${model.zone}-${world.label.toLowerCase()}.png`), scale: 'css' })
     }
     if (wind && !windCaptured) {
@@ -61,17 +68,38 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
       await page.screenshot({ path: info.outputPath('wind-material.png'), scale: 'css' })
       materialCaptured = true
     }
-    const aim = (await touch.aimX(n, weight))!
+    const stageComplete = n % 8 === 0
+    if (stageComplete) {
+      // Observe all short-lived details in one rendered frame, even when the runner is busy.
+      const [reveal] = await Promise.all([
+        page.waitForFunction(() => {
+          const clear = document.querySelector<HTMLElement>('#stage-clear')!
+          if (clear.hidden) return false
+          return {
+            timerHidden: document.querySelector<HTMLElement>('#aim-timer')!.hidden,
+            stars: document.querySelector('#clear-stars')?.textContent,
+            filled: document.querySelectorAll('#stage-dots .filled').length,
+          }
+        }, undefined, { timeout: 8000 }),
+        touch.tap(),
+      ])
+      expect(await reveal.jsonValue()).toEqual({ timerHidden: true, stars: '★★★', filled: 8 })
+      await reveal.dispose()
+      if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
+    } else await touch.tap()
+    await touch.score(n)
+    // Pixel sampling guides the touch. Replay the committed coordinate to avoid accumulating sampling error.
+    const aim = await page.evaluate(final => {
+      const raw = final
+        ? JSON.parse(localStorage.getItem('drop.journey.v4.lab.relaxed.seed107')!).recent
+        : JSON.parse(localStorage.getItem('drop.live.v4.lab.relaxed.seed107')!).replay
+      return raw.drops.at(-1).x as number
+    }, n === 48)
     model.aimBy(aim - model.active!.x)
     model.drop()
     model.tick(model.fallDuration + model.cameraMs + .000001)
-    await touch.tap()
-    await touch.score(n)
-    if (n % 8 === 0) {
-      await expect(page.locator('#stage-clear')).toBeVisible()
-      await expect(page.locator('#clear-stars')).toHaveText('★★★')
-      await expect(page.locator('#stage-dots .filled')).toHaveCount(8)
-      if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
+    expect(model.score).toBe(n)
+    if (stageComplete) {
       // Let the short reveal finish while retaining the same touch-driven run.
       await expect(page.locator('#stage-clear')).toBeHidden()
       model.tick(STAGE_CLEAR_MS)
@@ -105,7 +133,7 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
   const image = await dl
   expect(image.suggestedFilename()).toBe('DROP-Milky-Way.png')
   await image.saveAs(info.outputPath('DROP-Milky-Way.png'))
-  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.usage.v1')!))
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.usage.v2.lab.relaxed.seed107')!))
   expect(data.person.events.length).toBe(0)
   expect(data.automation.events.filter((e: {kind: string}) => e.kind === 'stage-clear')).toHaveLength(6)
   expect(applicationErrors).toEqual([])

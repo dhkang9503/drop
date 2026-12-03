@@ -15,6 +15,10 @@ npm run dev
 - **CLASSIC**은 무한 모드입니다. **DAILY**의 시드는 UTC 날짜로 결정됩니다. 두 모드는 v0.2 규칙과 기록을 유지합니다.
 - 최초 온라인 방문 후 서비스 워커가 설치되면 세 모드와 풍경 컬렉션, 탑 갤러리를 오프라인에서 사용할 수 있습니다. 설정에서 로컬 플레이 데이터를 JSON 파일로 내보낼 수 있습니다.
 
+## 타이머 비교
+
+출시 기본값은 Standard입니다. 개발 및 PM 비교는 `/?pressure=control&seed=107`처럼 URL을 사용합니다. `control`, `relaxed`, `standard`, `intense`에 같은 숫자 Seed를 지정하면 같은 블록 조건을 비교할 수 있습니다. 실험 모드·시드의 저장 공간은 출시 기록과 분리됩니다. DAILY는 UTC 날짜의 Seed를 계속 사용합니다.
+
 ## 검증과 콘텐츠
 
 ```sh
@@ -28,12 +32,13 @@ npm run test:production
 npm run stress
 npm run sim
 npm run sim:journey
+npm run sim:pressure
 npm run promo:render
 ```
 
 - 브라우저 테스트는 Playwright와 Chromium 터치 에뮬레이션으로 실행합니다. 로컬 Chromium을 지정하려면 `DROP_CHROMIUM`에 실행 파일 경로를 설정합니다.
 - `npm run stress -- --soak`는 동일한 엔진에 60초간 부하를 걸고 메모리를 기록합니다. 시뮬레이션과 스트레스 결과는 `work/reports/`에 저장됩니다.
-- FFmpeg이 설치되어 있으면 `npm run promo:render`로 자동 플레이 리플레이에서 세로 MP4, 한국어·영어 게시 문구, 리플레이 JSON을 생성합니다. 기본으로 JOURNEY 영상 다섯 편을 생성하며, 결과는 `work/promo/`에 저장됩니다. 특정 영상만 만들려면 `npm run promo:render -- journey-orbit`처럼 이름을 지정합니다.
+- FFmpeg이 설치되어 있으면 `npm run promo:render`로 자동 플레이 리플레이에서 세로 MP4, 한국어·영어 게시 문구, 리플레이 JSON을 생성합니다. 기본으로 TIME PRESSURE 영상 세 편을 생성하며, 결과는 `work/promo/`에 저장됩니다. 특정 영상만 만들려면 `npm run promo:render -- journey-orbit`처럼 이름을 지정합니다.
 - 로컬에서 `npm run build` 후 `npm run preview -- --port 3000`을 실행하면 `npm run capture:mobile`과 `npm run measure`로 모바일 에뮬레이션 녹화 및 성능 측정을 재현할 수 있습니다. 다른 주소는 `DROP_TEST_URL`로 지정합니다.
 
 ## 구현 구조

@@ -7,6 +7,7 @@ import { createServer } from 'vite'
 import { playBot, type Bot } from '../../src/bots/bots'
 import { CAMERA_MS, FAILURE_RESOLVE_MS, RESULT_CAMERA_MS } from '../../src/engine/game'
 import { seedFrom } from '../../src/engine/random'
+import { CRITICAL_MS, WARN_MS } from '../../src/engine/pressure'
 import { type Replay } from '../../src/replay/replay'
 import type { Capture } from './player'
 
@@ -39,10 +40,16 @@ const presets = [
     title: 'A tower worth keeping', ko: '굽이치는 탑을 갤러리에', en: 'A winding tower for the gallery' },
   { id: 'journey-unlock', journey: true, bot: 'perfect', count: 8, finish: false, seconds: 14, title: 'Discover Sunset',
     ko: '연속 PERFECT로 첫 풍경 발견', en: 'A Perfect streak unlocks the Sunset postcard' },
+  { id: 'pressure-edge', pressure: 'edge', bot: 'edge', journey: true, count: 7, finish: false, seconds: 17,
+    title: 'One moment left', ko: '빛이 사라지기 직전 아슬아슬한 착지', en: 'A close landing just before time runs out' },
+  { id: 'pressure-perfect', pressure: 'combo', bot: 'perfect', journey: true, count: 13, finish: false, seconds: 16,
+    title: 'Perfect earns time', ko: '연속 PERFECT로 조준 시간 확보', en: 'Perfect streak earns more aiming time' },
+  { id: 'pressure-wind', pressure: 'wind', bot: 'edge', journey: true, count: 45, finish: false, focus: 33, minWind: 14,
+    seconds: 19, title: 'Wind before the deadline', ko: '우주와 은하의 바람 속 타임 프레셔', en: 'Wind and time pressure above Earth and in the galaxy' },
 ] satisfies readonly Preset[]
 type Preset = {
   id: string; bot: Bot; count: number; finish: boolean; seconds: number; title: string; ko: string; en: string;
-  focus?: number; minWind?: number; requireSpecial?: boolean; best?: number; journey?: boolean; gallery?: boolean;
+  pressure?: 'edge' | 'combo' | 'wind'; focus?: number; minWind?: number; requireSpecial?: boolean; best?: number; journey?: boolean; gallery?: boolean;
 }
 type Anchor = { game: number; video: number }
 type CaptureWindow = typeof window & { capture: Capture }
@@ -50,6 +57,12 @@ type CaptureWindow = typeof window & { capture: Capture }
 function timeline(preset: Preset, replay: Replay, lastAt: number): Anchor[] {
   const total = (preset.seconds - OUTRO) * 1000
   const final = lastAt + (replay.result.failed ? FAILURE_RESOLVE_MS + RESULT_CAMERA_MS : CAMERA_MS)
+  if (preset.pressure === 'wind') return [
+    { game: 0, video: 0 },
+    { game: replay.drops[31].at + 1500, video: 3000 },
+    { game: replay.drops[39].at + 1500, video: 9700 },
+    { game: final + 620, video: total },
+  ]
   if (preset.id === 'journey-orbit') {
     return [
       { game: 0, video: 0 },
@@ -100,6 +113,14 @@ function interpolate(anchors: Anchor[], value: number, from: keyof Anchor, to: k
 async function render(browser: Browser, base: string, preset: Preset) {
   const candidates = Array.from({ length: 32 }, (_, i) => playBot({
     seed: seedFrom(`promo-v2/${preset.id}/${i}`), bot: preset.bot, limit: preset.count,
+    pressure: preset.pressure ? 'standard' : undefined,
+    plan: preset.pressure ? (game, aim) => {
+      const limit = game.aimTimer!.limit
+      const think = preset.pressure === 'edge' ? limit - 160
+        : preset.pressure === 'wind' && game.zone >= 4 ? limit - 290
+        : 890
+      return { aim, think, wait: Math.max(0, think - 490) }
+    } : undefined,
     best: preset.best, journey: preset.journey, failAt: preset.finish ? preset.count : undefined, record: true,
   }))
   const focus = preset.focus ?? 1
@@ -108,6 +129,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
   const qualified = candidates.filter(candidate => candidate.game.score === preset.count &&
     (candidate.game.landing?.grade === 'FAIL') === preset.finish &&
     (!preset.minWind || windInFocus(candidate.events) >= preset.minWind) &&
+    (preset.pressure !== 'edge' || candidate.events.filter(e => e.near && (e.timing?.remaining ?? Infinity) < 250).length >= 3) &&
     (!preset.requireSpecial || candidate.events.some(e => e.block.n >= focus && e.block.flight?.weight !== 'normal')))
   const selected = qualified.sort((a, b) => preset.minWind
     ? windInFocus(b.events) - windInFocus(a.events) : b.game.maxStreak - a.game.maxStreak)[0]
@@ -115,9 +137,21 @@ async function render(browser: Browser, base: string, preset: Preset) {
   const { replay, events } = selected
   const anchors = timeline(preset, replay, events.at(-1)!.at)
   const cues: Parameters<Capture['audio']>[0] = []
+  let lastLandingCue = -1
   for (const event of events) {
     const time = interpolate(anchors, event.at, 'game', 'video') / 1000
-    if (time - (cues.at(-1)?.time ?? -1) > .13 || event.grade === 'FAIL') {
+    if (event.timing && event.timing.remaining !== null && event.block.flight) {
+      const dropAt = event.at - event.block.flight.duration
+      const expiry = dropAt + event.timing.remaining
+      for (const [band, margin] of [[1, WARN_MS], [2, CRITICAL_MS]] as const) {
+        const warningAt = expiry - margin
+        if (warningAt >= event.timing.aimAt && warningAt < dropAt) {
+          cues.push({ time: interpolate(anchors, warningAt, 'game', 'video') / 1000, warning: band })
+        }
+      }
+    }
+    if (time - lastLandingCue > .13 || event.grade === 'FAIL') {
+      lastLandingCue = time
       cues.push({ time, grade: event.grade, streak: event.streak, zoneUp: event.zoneUp, newRecord: event.newRecord, weight: event.block.flight?.weight,
         stars: preset.journey && event.block.n % 8 === 0 ? 3 : undefined })
     }
@@ -186,7 +220,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
 
 await Promise.all([mkdir(output, { recursive: true }), mkdir(temp, { recursive: true })])
 const wanted = process.argv.slice(2)
-const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : preset.id.startsWith('journey-'))
+const selected = presets.filter(preset => wanted.length ? wanted.includes(preset.id) : preset.id.startsWith('pressure-'))
 if (!selected.length || wanted.some(id => !presets.find(p => p.id === id))) throw new Error(`Unknown promo clip. Use ${presets.map(p => p.id).join(', ')}`)
 const server = await createServer({ server: { host: '127.0.0.1', port: 4175, strictPort: true } })
 await server.listen()

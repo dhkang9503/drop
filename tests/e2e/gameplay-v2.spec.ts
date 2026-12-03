@@ -29,7 +29,7 @@ test('each screen edge misses and the old run stays archived', async ({ page }) 
 })
 
 test('record approach and crossing respond to real touch placements', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('drop.profile.v2', JSON.stringify({ version: 2, best: 10, tutorial: false })))
+  await page.addInitScript(() => localStorage.setItem('drop.profile.v4.standard', JSON.stringify({ version: 4, best: 10, tutorial: false })))
   await page.goto('/')
   await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   const touch = await TouchGame.attach(page)
@@ -43,7 +43,7 @@ test('record approach and crossing respond to real touch placements', async ({ p
 
 test('a continuous Daily touch run reaches the galaxy', async ({ page }, info) => {
   test.setTimeout(330_000)
-  await playTour(page, '/', async model => {
+  await playTour(page, '/?pressure=control', async model => {
     if ([1, 11, 26, 46, 71, 101].includes(model.score + 1)) {
       await page.screenshot({ path: info.outputPath(`zone-${model.zone}.png`), scale: 'css' })
     }

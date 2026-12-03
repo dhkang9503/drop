@@ -1,13 +1,14 @@
 import { randomAt } from './random'
 import { blockPlan } from './flight'
 import { choiceBlock, journeyPlan, JOURNEY_LENGTH, STAGE_CLEAR_MS, STAGE_SIZE, stageFor, starsFor, type Candidates, type Choice } from './journey'
+import { aimLimit, CLOCK_EPSILON, PRESSURE_VERSION, TUTORIAL_GRACE, type Pressure, type AimTimer, type DropTiming } from './pressure'
 import { type Block, type Rules, DEFAULT_RULES, WIDTH, aimInBounds, distanceFor, fallDistance, fallMs, heightFor, judge, topOf, widthFor, zoneFor } from './rules'
 
 export type Phase = 'HOME' | 'AIMING' | 'FALLING' | 'RESOLVING' | 'GAME_OVER_ANIMATION' | 'RESULT' | 'PAUSED' | 'CHOOSING' | 'STAGE_CLEAR'
 export type ClassicMode = 'normal' | 'daily'
 export type Mode = ClassicMode | 'journey'
-export type Session = { seed: number; mode: Mode; day?: string; best?: number }
-export type Landing = ReturnType<typeof judge> & { block: Block; streak: number; at: number; id: number; newRecord: boolean; zoneUp: boolean; aimX: number }
+export type Session = { seed: number; mode: Mode; day?: string; best?: number; pressure?: Pressure; grace?: boolean; historical?: number }
+export type Landing = ReturnType<typeof judge> & { block: Block; streak: number; at: number; id: number; newRecord: boolean; zoneUp: boolean; aimX: number; timing?: DropTiming }
 export type StageClear = { stage: number; stars: number; final: boolean }
 export const CAMERA_MS = 150
 const V1_CAMERA_MS = 220
@@ -34,10 +35,12 @@ export class Game {
   onGate?: (kind: 'skip' | Choice, at: number) => void
   onLanding?: (landing: Landing) => void
   onAim?: (x: number, time: number) => void
-  onDrop?: (x: number, time: number) => void
+  onDrop?: (x: number, time: number, timing?: DropTiming) => void
   private previousPhase: Phase = 'HOME'
   private nextLandingId = 0
   private dropX = 0
+  private dropTiming?: DropTiming
+  private graceDelay = 0
 
   constructor(readonly rules: Readonly<Rules> = DEFAULT_RULES) {}
 
@@ -56,6 +59,20 @@ export class Game {
   get fallDuration() {
     return this.active?.flight?.duration ?? fallMs(distanceFor(this.active?.n ?? 1), V1_GRAVITY)
   }
+  get isTimed() { return this.rules.version === PRESSURE_VERSION }
+  get timerLimit() {
+    return this.isTimed && this.score >= (this.session.historical ?? 0) ? aimLimit(this.zone, this.session.pressure ?? 'standard', this.streak > 0) : undefined
+  }
+  get lastDropTiming() { return this.dropTiming }
+  get aimStartedAt() { return this.time - this.phaseTime + this.graceDelay }
+  get aimTimer(): AimTimer | undefined {
+    const limit = this.timerLimit
+    if (limit === undefined || this.scenePhase !== 'AIMING' || !this.active) return
+    return {
+      block: this.active.n, limit, remaining: Math.max(0, limit - Math.max(0, this.phaseTime - this.graceDelay)),
+      grace: this.phaseTime < this.graceDelay, bonus: this.streak > 0,
+    }
+  }
   get scenePhase() { return this.phase === 'PAUSED' ? this.previousPhase : this.phase }
 
   start(session: Session) {
@@ -68,6 +85,7 @@ export class Game {
     this.streak = 0
     this.maxStreak = 0
     this.time = 0
+    this.dropTiming = undefined
     this.nextLandingId = 0
     this.stagePerfect = 0
     this.cleared = this.choices = undefined
@@ -78,7 +96,7 @@ export class Game {
     if (this.phase !== 'CHOOSING' || !this.choices) return
     this.active = this.choices[choice]
     this.choices = undefined
-    this.change('AIMING')
+    this.beginAim()
     this.onGate?.(choice, this.time)
   }
 
@@ -104,8 +122,13 @@ export class Game {
     this.change('HOME')
   }
 
+  touchAim() {
+    if (this.phase === 'AIMING' && this.phaseTime < this.graceDelay) this.graceDelay = this.phaseTime
+  }
+
   aimBy(dx: number) {
     if (this.phase !== 'AIMING' || !this.active || !Number.isFinite(dx)) return
+    this.touchAim()
     const next = aimInBounds(this.active.x + dx, this.active.width, this.rules)
     if (this.active.x === next) return
     this.active.x = next
@@ -114,9 +137,21 @@ export class Game {
 
   drop() {
     if (this.phase !== 'AIMING' || !this.active) return
-    this.dropX = this.active.x
+    this.touchAim()
+    this.launch((this.aimTimer?.remaining ?? Infinity) <= CLOCK_EPSILON)
+  }
+
+  private launch(automatic: boolean) {
+    const timer = this.aimTimer
+    this.dropX = this.active!.x
+    this.dropTiming = this.isTimed ? {
+      aimAt: this.aimStartedAt,
+      remaining: automatic ? 0 : timer?.remaining ?? null,
+      automatic,
+      bonus: timer?.bonus ?? false,
+    } : undefined
     this.change('FALLING')
-    this.onDrop?.(this.active.x, this.time)
+    this.onDrop?.(this.dropX, this.time, this.dropTiming)
   }
 
   pause() {
@@ -148,7 +183,8 @@ export class Game {
         }
       }
       if (this.phaseTime + 1e-9 < duration) return
-      if (this.phase === 'FALLING') this.land()
+      if (this.phase === 'AIMING') this.launch(true)
+      else if (this.phase === 'FALLING') this.land()
       else if (this.phase === 'RESOLVING') {
         if (this.landing?.grade === 'FAIL') this.change('GAME_OVER_ANIMATION')
         else if (this.cleared) this.change('STAGE_CLEAR')
@@ -161,6 +197,7 @@ export class Game {
 
   private duration() {
     switch (this.phase) {
+      case 'AIMING': return (this.timerLimit ?? Infinity) + this.graceDelay
       case 'FALLING': return this.fallDuration
       case 'RESOLVING': return this.landing?.grade === 'FAIL' ? FAILURE_RESOLVE_MS : this.cameraMs
       case 'GAME_OVER_ANIMATION': return RESULT_CAMERA_MS
@@ -191,8 +228,14 @@ export class Game {
       this.change('CHOOSING')
     } else {
       this.active = block
-      this.change('AIMING')
+      this.beginAim()
     }
+  }
+
+  private beginAim() {
+    this.graceDelay = this.active?.n === 1 && this.session.mode !== 'daily' && this.session.grace && this.timerLimit !== undefined
+      ? TUTORIAL_GRACE : 0
+    this.change('AIMING')
   }
 
   private land() {
@@ -218,7 +261,7 @@ export class Game {
       }
     }
     const best = this.session.best ?? 0
-    this.landing = { ...result, block, streak: this.streak, at: this.time, id: ++this.nextLandingId, aimX: this.dropX,
+    this.landing = { ...result, block, streak: this.streak, at: this.time, id: ++this.nextLandingId, aimX: this.dropX, timing: this.dropTiming,
       newRecord: success && best >= 10 && this.score === best + 1, zoneUp: success && this.zone !== previousZone }
     this.change('RESOLVING')
     this.onLanding?.(this.landing)
