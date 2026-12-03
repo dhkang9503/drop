@@ -40,7 +40,7 @@ const capture: Capture = {
     view.update(game, game.score, game.score, false, settings, false)
     end.hidden = outro <= 0
     end.style.opacity = String(Math.min(1, outro * 6))
-    badge.hidden = outro > 0 || game.phase === 'RESULT'
+    badge.hidden = outro > 0
   },
   async audio(cues, seconds) {
     const sampleRate = 48000

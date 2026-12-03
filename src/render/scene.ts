@@ -215,23 +215,21 @@ export class Scene {
     const pushEnd = overlap > 0 ? .26 : 0
     const push = pushEnd ? clamp(t / pushEnd, 0, 1) : 1
     const clearance = Math.min(10, overlap)
-    failed.x += side * ((overlap + clearance) * smooth(push) + Math.max(0, t - pushEnd) * 110)
-    let angle = overlap > 0 ? side * .32 * smooth(push) : 0
+    if (overlap > 0) failed.x += side * ((overlap + clearance) * smooth(push) + Math.max(0, t - pushEnd) * 110)
+    const angle = overlap > 0 ? side * .32 * smooth(push) : 0
+    const sin = Math.abs(Math.sin(angle))
+    const cos = Math.cos(angle)
+    const footprint = { ...failed, width: failed.width * cos + failed.height * sin }
     let surface = 0
     // Slide off the lip before descending, then stop or fade above lower ledges.
     for (let i = game.tower.length - 1; i >= 0; i--) {
       const block = game.tower[i]
-      if (block.bottom > failed.bottom || overlapWidth(block, failed) <= 0) continue
+      if (block.bottom > failed.bottom || overlapWidth(block, footprint) <= 0) continue
       surface = topOf(block)
       break
     }
-    const lift = Math.abs(Math.sin(angle)) * failed.width / 2
-    failed.bottom = Math.max(surface + lift, failed.bottom - fallDistance(Math.max(0, ms - pushEnd * 1000))) +
-      (push < 1 ? lift * .15 : 0)
-    if (overlap === 0 && surface === 0 && failed.bottom > 35) {
-      angle = side * Math.min(.18, t * .25)
-      failed.bottom = Math.max(Math.abs(Math.sin(angle)) * failed.width / 2, failed.bottom)
-    }
+    const lift = (failed.width * sin + failed.height * (cos - 1)) / 2
+    failed.bottom = Math.max(surface + lift, failed.bottom - fallDistance(Math.max(0, ms - pushEnd * 1000)))
     c.globalAlpha = 1 - smooth((t - .42) / .45)
     this.block(failed, angle)
     c.globalAlpha = 1

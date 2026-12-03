@@ -41,7 +41,7 @@ function read(driver: Driver | undefined, today: string) {
   const profile = defaults()
   try {
     const input: unknown = JSON.parse(driver?.getItem(KEY) ?? 'null')
-    // Version 0 used a single muted preference and the same score counters.
+    // The migration accepts a legacy muted preference and preserves score counters.
     if (!record(input) || (input.version !== VERSION && input.version !== 0)) return profile
     if (record(input.settings)) {
       if (typeof input.settings.sound === 'boolean') profile.settings.sound = input.settings.sound
