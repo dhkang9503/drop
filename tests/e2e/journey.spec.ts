@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { Game } from '../../src/engine/game'
-import { AIM_WINDOWS, PERFECT_BONUS } from '../../src/engine/pressure'
+import { aimLimit } from '../../src/engine/pressure'
 import { JOURNEY_RULES, STAGE_CLEAR_MS, WORLDS } from '../../src/engine/journey'
 import { compensatedAim } from '../../src/bots/bots'
 import { TouchGame } from './touch'
@@ -10,10 +10,11 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
   test.setTimeout(235_000)
   const applicationErrors: string[] = []
   page.on('pageerror', error => applicationErrors.push(error.message))
-  await page.goto('/?pressure=standard&seed=107')
+  // The long flow exercises every timed world. The dedicated pressure test covers the Standard deadline.
+  await page.goto('/?pressure=relaxed&seed=107')
   await page.screenshot({ path: info.outputPath('home.png'), scale: 'css' })
   await page.getByRole('button', { name: /^JOURNEY/ }).tap()
-  const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.journey.v4.lab.standard.seed107')!).checkpoints[0].seed as number)
+  const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.journey.v4.lab.relaxed.seed107')!).checkpoints[0].seed as number)
   let touch = await TouchGame.attach(page)
   const model = new Game(JOURNEY_RULES)
   model.start({ seed, mode: 'journey' })
@@ -53,7 +54,7 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
       const world = WORLDS[model.zone]
       await expect(page.locator('#hud-zone')).toHaveText(world.label)
       await expect(page.locator('#aim-timer')).toHaveAttribute('aria-valuemax',
-        String(AIM_WINDOWS[model.zone] + (n === 1 ? 0 : PERFECT_BONUS)))
+        String(aimLimit(model.zone, 'relaxed', n !== 1)))
       await page.screenshot({ path: info.outputPath(`world-${model.zone}-${world.label.toLowerCase()}.png`), scale: 'css' })
     }
     if (wind && !windCaptured) {
@@ -72,8 +73,8 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
     // Pixel sampling guides the touch. Replay the committed coordinate to avoid accumulating sampling error.
     const aim = await page.evaluate(final => {
       const raw = final
-        ? JSON.parse(localStorage.getItem('drop.journey.v4.lab.standard.seed107')!).recent
-        : JSON.parse(localStorage.getItem('drop.live.v4.lab.standard.seed107')!).replay
+        ? JSON.parse(localStorage.getItem('drop.journey.v4.lab.relaxed.seed107')!).recent
+        : JSON.parse(localStorage.getItem('drop.live.v4.lab.relaxed.seed107')!).replay
       return raw.drops.at(-1).x as number
     }, n === 48)
     model.aimBy(aim - model.active!.x)
@@ -119,7 +120,7 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
   const image = await dl
   expect(image.suggestedFilename()).toBe('DROP-Milky-Way.png')
   await image.saveAs(info.outputPath('DROP-Milky-Way.png'))
-  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.usage.v2.lab.standard.seed107')!))
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.usage.v2.lab.relaxed.seed107')!))
   expect(data.person.events.length).toBe(0)
   expect(data.automation.events.filter((e: {kind: string}) => e.kind === 'stage-clear')).toHaveLength(6)
   expect(applicationErrors).toEqual([])
