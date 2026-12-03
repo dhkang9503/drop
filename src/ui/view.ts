@@ -177,6 +177,8 @@ export class View {
     })
   }
 
+  get configuring() { return this.settingsOpen }
+
   configure(open: boolean) {
     this.settingsOpen = open
   }

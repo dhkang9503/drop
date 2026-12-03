@@ -6,7 +6,9 @@ const assets = new Set(shell.filter(path => path.startsWith('/assets/') || path 
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName)
-    .then(cache => cache.addAll(shell.map(path => new Request(path, { cache: 'reload' }))))
+    .then(cache => cache.addAll(shell.map(path =>
+      new Request(path, { cache: path === entryPath ? 'no-store' : 'reload' }),
+    )))
     .then(() => self.skipWaiting()))
 })
 
@@ -22,7 +24,7 @@ self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate') {
     // Cache only the game entry point. Keep diagnostics and other routes network-owned.
     if (url.pathname !== '/' && url.pathname !== '/index.html') return
-    event.respondWith(fetch(event.request).then(async response => {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }).then(async response => {
       if (response.ok || response.type === 'opaqueredirect') return response
       const cache = await caches.open(cacheName)
       return await cache.match(entryPath) ?? response
