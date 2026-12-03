@@ -107,12 +107,18 @@ export class Scene {
     this.zoom = detail === undefined ? fit : Math.max(fit, 1.35)
     this.cameraHeight = detail === undefined ? 0 : height * detail
     this.baseline = detail === undefined ? floor : (top + floor) / 2
+    const c = this.ctx
+    c.save()
     if (detail !== undefined) {
       const block = tower[Math.round(detail * (tower.length - 1))]
       this.centerX = clamp(block?.x ?? CENTER, CENTER / this.zoom, WIDTH - CENTER / this.zoom)
+      c.beginPath()
+      c.rect(0, top, WIDTH, floor - top)
+      c.clip()
     }
     this.platform(1)
     this.tower(tower)
+    c.restore()
   }
 
   private sky(world: number) {
