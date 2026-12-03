@@ -1,11 +1,14 @@
 import { randomAt } from './random'
 import { blockPlan } from './flight'
+import { choiceBlock, journeyPlan, JOURNEY_LENGTH, STAGE_CLEAR_MS, STAGE_SIZE, stageFor, starsFor, type Candidates, type Choice } from './journey'
 import { type Block, type Rules, DEFAULT_RULES, WIDTH, aimInBounds, distanceFor, fallDistance, fallMs, heightFor, judge, topOf, widthFor, zoneFor } from './rules'
 
-export type Phase = 'HOME' | 'AIMING' | 'FALLING' | 'RESOLVING' | 'GAME_OVER_ANIMATION' | 'RESULT' | 'PAUSED'
-export type Mode = 'normal' | 'daily'
+export type Phase = 'HOME' | 'AIMING' | 'FALLING' | 'RESOLVING' | 'GAME_OVER_ANIMATION' | 'RESULT' | 'PAUSED' | 'CHOOSING' | 'STAGE_CLEAR'
+export type ClassicMode = 'normal' | 'daily'
+export type Mode = ClassicMode | 'journey'
 export type Session = { seed: number; mode: Mode; day?: string; best?: number }
 export type Landing = ReturnType<typeof judge> & { block: Block; streak: number; at: number; id: number; newRecord: boolean; zoneUp: boolean; aimX: number }
+export type StageClear = { stage: number; stars: number; final: boolean }
 export const CAMERA_MS = 150
 const V1_CAMERA_MS = 220
 const V1_GRAVITY = 1200
@@ -24,6 +27,11 @@ export class Game {
   perfect = 0
   streak = 0
   maxStreak = 0
+  stagePerfect = 0
+  cleared?: StageClear
+  choices?: Candidates
+  onStageStart?: (stage: number) => void
+  onGate?: (kind: 'skip' | Choice, at: number) => void
   onLanding?: (landing: Landing) => void
   onAim?: (x: number, time: number) => void
   onDrop?: (x: number, time: number) => void
@@ -36,11 +44,14 @@ export class Game {
   get score() { return this.tower.length }
   get top() { return this.tower.at(-1) }
   get height() { return topOf(this.top) }
-  get zone() { return zoneFor(this.score + 1) }
+  get isJourney() { return this.session.mode === 'journey' }
+  get zone() { return this.isJourney ? stageFor(this.score + 1) : zoneFor(this.score + 1) }
+  get stage() { return this.cleared?.stage ?? stageFor(this.score + 1) }
+  get stageProgress() { return this.cleared ? STAGE_SIZE : this.score % STAGE_SIZE }
   get cameraMs() { return this.rules.version === 1 ? V1_CAMERA_MS : CAMERA_MS }
   get nearRecord() {
     const best = this.session.best ?? 0
-    return this.rules.version !== 1 && best >= 10 && this.score <= best && best - this.score <= 5
+    return !this.isJourney && this.rules.version !== 1 && best >= 10 && this.score <= best && best - this.score <= 5
   }
   get fallDuration() {
     return this.active?.flight?.duration ?? fallMs(distanceFor(this.active?.n ?? 1), V1_GRAVITY)
@@ -58,7 +69,35 @@ export class Game {
     this.maxStreak = 0
     this.time = 0
     this.nextLandingId = 0
+    this.stagePerfect = 0
+    this.cleared = this.choices = undefined
     this.spawn()
+  }
+
+  choose(choice: Choice) {
+    if (this.phase !== 'CHOOSING' || !this.choices) return
+    this.active = this.choices[choice]
+    this.choices = undefined
+    this.change('AIMING')
+    this.onGate?.(choice, this.time)
+  }
+
+  skipClear() {
+    if (this.phase !== 'STAGE_CLEAR') return
+    this.onGate?.('skip', this.time)
+    this.nextStage()
+  }
+
+  private nextStage() {
+    const final = this.cleared?.final
+    this.cleared = undefined
+    if (final) {
+      this.change('RESULT')
+      return
+    }
+    this.stagePerfect = 0
+    this.spawn()
+    this.onStageStart?.(this.stage)
   }
 
   home() {
@@ -112,8 +151,10 @@ export class Game {
       if (this.phase === 'FALLING') this.land()
       else if (this.phase === 'RESOLVING') {
         if (this.landing?.grade === 'FAIL') this.change('GAME_OVER_ANIMATION')
+        else if (this.cleared) this.change('STAGE_CLEAR')
         else this.spawn()
-      } else if (this.phase === 'GAME_OVER_ANIMATION') this.change('RESULT')
+      } else if (this.phase === 'STAGE_CLEAR') this.nextStage()
+      else if (this.phase === 'GAME_OVER_ANIMATION') this.change('RESULT')
       else return
     }
   }
@@ -123,6 +164,7 @@ export class Game {
       case 'FALLING': return this.fallDuration
       case 'RESOLVING': return this.landing?.grade === 'FAIL' ? FAILURE_RESOLVE_MS : this.cameraMs
       case 'GAME_OVER_ANIMATION': return RESULT_CAMERA_MS
+      case 'STAGE_CLEAR': return STAGE_CLEAR_MS
       default: return Infinity
     }
   }
@@ -134,11 +176,23 @@ export class Game {
 
   private spawn() {
     const n = this.score + 1
-    const plan = this.rules.version === 1 ? { width: widthFor(n, this.rules) }
-      : blockPlan(this.session.seed, n, this.top, this.rules)
+    const journey = this.isJourney ? journeyPlan(this.session.seed, n, this.top, this.rules) : undefined
+    const plan = journey ?? (this.rules.version === 1 ? { width: widthFor(n, this.rules) }
+      : blockPlan(this.session.seed, n, this.top, this.rules))
     const x = n === 1 ? WIDTH / 2 : plan.width / 2 + randomAt(this.session.seed, n) * (WIDTH - plan.width)
-    this.active = { ...plan, n, x, height: heightFor(n), bottom: this.height + distanceFor(n) }
-    this.change('AIMING')
+    const block = { width: plan.width, ...('size' in plan ? { size: plan.size } : {}),
+      ...('flight' in plan ? { flight: plan.flight } : {}), n, x, height: heightFor(n), bottom: this.height + distanceFor(n) }
+    if (journey?.choices) {
+      this.active = undefined
+      this.choices = {
+        small: choiceBlock(block, journey.choices.small, 'small', this.rules),
+        large: choiceBlock(block, journey.choices.large, 'large', this.rules),
+      }
+      this.change('CHOOSING')
+    } else {
+      this.active = block
+      this.change('AIMING')
+    }
   }
 
   private land() {
@@ -151,12 +205,18 @@ export class Game {
     this.streak = result.grade === 'PERFECT' ? this.streak + 1 : 0
     if (result.grade === 'PERFECT') {
       this.perfect++
+      if (this.isJourney) this.stagePerfect++
       if (block.flight) this.style += 100 + (block.flight.wind ? 50 : 0) + (block.flight.weight !== 'normal' ? 50 : 0)
       this.maxStreak = Math.max(this.maxStreak, this.streak)
     }
     const success = result.grade !== 'FAIL'
     const previousZone = this.zone
-    if (success) this.tower.push(block)
+    if (success) {
+      this.tower.push(block)
+      if (this.isJourney && this.score % STAGE_SIZE === 0) this.cleared = {
+        stage: previousZone, stars: starsFor(this.stagePerfect), final: this.score === JOURNEY_LENGTH,
+      }
+    }
     const best = this.session.best ?? 0
     this.landing = { ...result, block, streak: this.streak, at: this.time, id: ++this.nextLandingId, aimX: this.dropX,
       newRecord: success && best >= 10 && this.score === best + 1, zoneUp: success && this.zone !== previousZone }

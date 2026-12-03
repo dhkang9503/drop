@@ -91,8 +91,8 @@ export class Store {
     try { return new Store(window.localStorage) } catch { return new Store() }
   }
 
-  bestFor(mode: 'normal' | 'daily', day?: string) {
-    return mode === 'daily' ? this.profile.daily[day ?? this.today()] ?? 0 : this.profile.best
+  bestFor(mode: import('../engine/game').Mode, day?: string) {
+    return mode === 'daily' ? this.profile.daily[day ?? this.today()] ?? 0 : mode === 'normal' ? this.profile.best : 0
   }
 
   begin() {
