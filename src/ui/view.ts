@@ -84,7 +84,7 @@ export class View {
             <div class="home-actions">
               <div class="guide-notice" id="guide-notice" hidden>
                 <span id="guide-notice-text"></span>
-                ${key('guide', 'utility', '가이드 시작')}${icon('dismiss-guide', '안내 닫기', '×')}
+                ${key('guide', 'utility', '가이드 시작')}${icon('dismiss-guide', '안내 숨기기', '×')}
               </div>
               ${key('continue', 'secondary', '이어서 플레이', 'continue-game')}
               ${key('journey', 'primary journey', '<span>JOURNEY</span><small>하늘을 향한 여정</small>', 'journey')}

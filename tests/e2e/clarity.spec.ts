@@ -113,7 +113,7 @@ test('the mixer keeps slider values, app version and a returning player’s mute
   })
   await page.goto('/')
   await expect(page.locator('#guide-notice-text')).toHaveText('인터랙티브 가이드가 생겼어요.')
-  await page.getByRole('button', { name: '안내 닫기' }).tap()
+  await page.getByRole('button', { name: '안내 숨기기' }).tap()
   await page.getByRole('button', { name: '설정' }).tap()
   const settings = page.getByRole('dialog', { name: '설정' })
   await expect(settings.getByRole('button', { name: /배경 사운드/ })).toHaveAttribute('aria-pressed', 'false')
