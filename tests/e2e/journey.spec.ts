@@ -72,7 +72,8 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
       await expect(page.locator('#clear-stars')).toHaveText('★★★')
       await expect(page.locator('#stage-dots .filled')).toHaveCount(8)
       if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
-      if (n < 48) await page.locator('#stage-clear').tap()
+      // Let the short reveal finish while retaining the same touch-driven run.
+      await expect(page.locator('#stage-clear')).toBeHidden()
       model.tick(STAGE_CLEAR_MS)
     }
   }
