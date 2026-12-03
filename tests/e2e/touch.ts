@@ -1,5 +1,5 @@
 import { expect, type CDPSession, type Page } from '@playwright/test'
-import { HEIGHT, WIDTH, distanceFor, heightFor } from '../../src/engine/rules'
+import { HEIGHT, WIDTH, distanceFor, heightFor, type Weight } from '../../src/engine/rules'
 import { material } from '../../src/render/palette'
 
 type Point = { x: number; y: number }
@@ -12,7 +12,7 @@ export class TouchGame {
   }
 
   async stagePoint(x: number, y: number): Promise<Point> {
-    const box = (await this.page.locator('canvas').boundingBox())!
+    const box = (await this.page.locator('canvas.scene').boundingBox())!
     return { x: box.x + x * box.width / WIDTH, y: box.y + y * box.height / HEIGHT }
   }
 
@@ -38,9 +38,9 @@ export class TouchGame {
     await this.event('touchEnd')
   }
 
-  private async sampleAt(n: number, y: number) {
-    const color = material(n).face.match(/\d+/g)!.map(Number)
-    return this.page.locator('canvas').evaluate((canvas: HTMLCanvasElement, { y, color, width, height }) => {
+  private async sampleAt(n: number, y: number, weight?: Weight) {
+    const color = material(n, weight).face.match(/\d+/g)!.map(Number)
+    return this.page.locator('canvas.scene').evaluate((canvas: HTMLCanvasElement, { y, color, width, height }) => {
       const pixels = canvas.getContext('2d')!.getImageData(0, Math.floor(y * canvas.height / height), canvas.width, 1).data
       let start = -1
       let last = -1
@@ -60,25 +60,25 @@ export class TouchGame {
     return (await this.sampleAt(n, y))?.center ?? null
   }
 
-  async aimX(n: number) {
+  async aimX(n: number, weight?: Weight) {
     const height = heightFor(n)
     const y = 500 - distanceFor(n) - height / 2
     // The flat face omits the right bevel. Recover its width from the visible span.
-    const face = await this.sampleAt(n, y)
+    const face = await this.sampleAt(n, y, weight)
     return face ? face.center + Math.min(height * .3, face.span * .15 / .85) / 2 : null
   }
 
-  async aim(n: number, x: number) {
-    await expect.poll(() => this.aimX(n)).not.toBeNull()
-    const dx = x - (await this.aimX(n))!
+  async aim(n: number, x: number, weight?: Weight) {
+    await expect.poll(() => this.aimX(n, weight)).not.toBeNull()
+    const dx = x - (await this.aimX(n, weight))!
     if (Math.abs(dx) >= 8.5) await this.swipe(dx)
     else if (Math.abs(dx) > 1.5) {
       const shift = x > 180 ? -25 : 25
       await this.swipe(shift)
-      await expect.poll(async () => Math.abs((await this.aimX(n))! - x)).toBeGreaterThan(10)
+      await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeGreaterThan(10)
       await this.swipe(dx - shift)
     }
-    await expect.poll(async () => Math.abs((await this.aimX(n))! - x)).toBeLessThan(1.6)
+    await expect.poll(async () => Math.abs((await this.aimX(n, weight))! - x)).toBeLessThan(1.6)
   }
 
   async score(n: number) {

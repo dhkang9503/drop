@@ -23,7 +23,7 @@ try {
   await page.getByRole('heading', { name: 'DROP' }).waitFor()
   await page.waitForTimeout(1400)
   await snap('home')
-  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   await expect(page.locator('#hint')).toBeVisible()
   await snap('aiming')
   await page.waitForTimeout(1100)

@@ -54,7 +54,7 @@ try {
     const page = await context.newPage()
     try {
       await page.goto(url)
-      await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+      await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
       const game = await TouchGame.attach(page)
       const start = await game.stagePoint(160, 340)
       const delta = (await game.stagePoint(176, 340)).x - start.x

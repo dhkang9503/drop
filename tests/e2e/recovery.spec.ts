@@ -6,7 +6,7 @@ test('recovers the last landing after reload and persists settings', async ({ pa
   await page.getByRole('button', { name: '설정' }).tap()
   await page.getByRole('button', { name: /효과음/ }).tap()
   await page.getByRole('button', { name: '닫기' }).tap()
-  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
   const touch = await TouchGame.attach(page)
   await touch.place(1, 222)
   await expect.poll(() => touch.aimX(2)).not.toBeNull()

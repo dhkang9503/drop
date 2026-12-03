@@ -1,0 +1,126 @@
+import { test, expect } from '@playwright/test'
+import { Game } from '../../src/engine/game'
+import { JOURNEY_RULES, STAGE_CLEAR_MS, WORLDS } from '../../src/engine/journey'
+import { compensatedAim } from '../../src/bots/bots'
+import { TouchGame } from './touch'
+
+test('touches all six Journey environments and revisits a checkpoint, postcards and tower', async ({ page }, info) => {
+  test.skip(info.project.name !== 'tall-touch', 'The continuous recording uses Pixel Chromium CDP touch')
+  test.setTimeout(235_000)
+  const applicationErrors: string[] = []
+  page.on('pageerror', error => applicationErrors.push(error.message))
+  await page.goto('/')
+  await page.screenshot({ path: info.outputPath('home.png'), scale: 'css' })
+  await page.getByRole('button', { name: /^JOURNEY/ }).tap()
+  const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.journey.v3')!).checkpoints[0].seed as number)
+  let touch = await TouchGame.attach(page)
+  const model = new Game(JOURNEY_RULES)
+  model.start({ seed, mode: 'journey' })
+  let choiceCount = 0
+  let windCaptured = false
+  let materialCaptured = false
+  for (let n = 1; n <= 48; n++) {
+    if (model.phase === 'CHOOSING') {
+      await expect(page.locator('#choice')).toBeVisible()
+      const choice = choiceCount++ % 2 ? 'small' : 'large'
+      if (choiceCount === 1) await page.screenshot({ path: info.outputPath('choice.png'), scale: 'css' })
+      await page.locator(`[data-action="${choice}"]`).tap()
+      model.choose(choice)
+    }
+    const { weight, wind } = model.active!.flight!
+    await touch.aim(n, compensatedAim(model), weight)
+    if ((n - 1) % 8 === 0) {
+      const world = WORLDS[model.zone]
+      await expect(page.locator('#hud-zone')).toHaveText(world.label)
+      if (n === 25) {
+        const before = await touch.aimX(n, weight)
+        await touch.swipe(-327)
+        await touch.swipe(-327)
+        await touch.tap()
+        await expect(page.locator('#result')).toBeVisible()
+        await expect(page.locator('#result-score')).toHaveText('24')
+        await page.getByRole('button', { name: '이 스테이지 재도전' }).tap()
+        await touch.score(24)
+        await touch.aim(n, before!, weight)
+        await page.reload()
+        touch = await TouchGame.attach(page)
+        await page.getByRole('button', { name: /^JOURNEY.*이어가기/ }).tap()
+        await touch.score(24)
+        await touch.aim(n, compensatedAim(model), weight)
+      }
+      await page.screenshot({ path: info.outputPath(`world-${model.zone}-${world.label.toLowerCase()}.png`), scale: 'css' })
+    }
+    if (wind && !windCaptured) {
+      await expect(page.locator('#wind-label')).toContainText('바람')
+      await expect(page.locator('#wind-hint')).toBeVisible()
+      await expect(page.locator('#flight')).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath('wind.png'), scale: 'css' })
+      windCaptured = true
+    }
+    if (weight !== 'normal' && wind && !materialCaptured) {
+      await page.screenshot({ path: info.outputPath('wind-material.png'), scale: 'css' })
+      materialCaptured = true
+    }
+    const aim = (await touch.aimX(n, weight))!
+    model.aimBy(aim - model.active!.x)
+    model.drop()
+    model.tick(model.fallDuration + model.cameraMs + .000001)
+    await touch.tap()
+    await touch.score(n)
+    if (n % 8 === 0) {
+      await expect(page.locator('#stage-clear')).toBeVisible()
+      await expect(page.locator('#clear-stars')).toHaveText('★★★')
+      await expect(page.locator('#stage-dots .filled')).toHaveCount(8)
+      if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
+      if (n < 48) await page.locator('#stage-clear').tap()
+      model.tick(STAGE_CLEAR_MS)
+    }
+  }
+  expect(choiceCount).toBeGreaterThan(0)
+  expect(windCaptured).toBe(true)
+  await expect(page.locator('#result')).toBeVisible()
+  await expect(page.locator('#result-label')).toHaveText('여정 완료')
+  await expect(page.locator('#result-score')).toHaveText('48')
+  await page.screenshot({ path: info.outputPath('result.png'), scale: 'css' })
+  await page.getByRole('button', { name: '탑 저장' }).tap()
+  await expect(page.locator('#share-status')).toContainText('갤러리에 저장')
+  await page.getByRole('button', { name: '탑 확대' }).tap()
+  await expect(page.getByRole('slider', { name: '확대된 탑의 높이' })).toBeVisible()
+  await page.getByRole('button', { name: '홈으로' }).tap()
+  await expect(page.locator('#home-best')).toHaveText('0')
+  await page.getByRole('button', { name: '탑 갤러리' }).tap()
+  await page.getByRole('button', { name: /48층/ }).tap()
+  await page.getByRole('button', { name: '확대 보기' }).tap()
+  await expect(page.getByRole('slider', { name: '확대된 탑의 높이' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('gallery.png'), scale: 'css' })
+  await page.getByRole('button', { name: '목록으로' }).tap()
+  await page.getByRole('button', { name: '닫기' }).tap()
+  await page.getByRole('button', { name: '풍경', exact: true }).tap()
+  for (const world of WORLDS) await expect(page.getByRole('button', { name: world.postcard })).toBeEnabled()
+  await page.getByRole('button', { name: 'Milky Way' }).tap()
+  await expect(page.getByRole('heading', { name: 'Milky Way' })).toBeVisible()
+  const dl = page.waitForEvent('download')
+  await page.getByRole('button', { name: '이미지 공유' }).tap()
+  const image = await dl
+  expect(image.suggestedFilename()).toBe('DROP-Milky-Way.png')
+  await image.saveAs(info.outputPath('DROP-Milky-Way.png'))
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('drop.usage.v1')!))
+  expect(data.person.events.length).toBe(0)
+  expect(data.automation.events.filter((e: {kind: string}) => e.kind === 'stage-clear')).toHaveLength(6)
+  expect(applicationErrors).toEqual([])
+})
+
+test('motion and music are independent and settings survive a reload', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '설정' }).tap()
+  await page.getByRole('button', { name: /모션 감소/ }).tap()
+  await page.getByRole('button', { name: /배경 사운드/ }).tap()
+  await expect(page.locator('.stage')).toHaveAttribute('data-motion', 'reduce')
+  await page.getByRole('button', { name: '환경과 블록 도움말' }).tap()
+  await expect(page.getByRole('dialog', { name: '환경과 블록' })).toContainText('가벼운 유리')
+  await page.reload()
+  await page.getByRole('button', { name: '설정' }).tap()
+  await expect(page.getByRole('button', { name: /모션 감소/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /배경 사운드/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: /효과음/ })).toHaveAttribute('aria-pressed', 'true')
+})

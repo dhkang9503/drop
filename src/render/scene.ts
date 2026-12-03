@@ -1,11 +1,12 @@
 import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { randomAt } from '../engine/random'
 import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, fallDistance, overlapWidth, topOf } from '../engine/rules'
-import { paintBackground } from './background'
-import { material, smooth, themeAt } from './palette'
+import { paintAurora, paintBackground, skyColors } from './background'
+import { windSignal } from './wind'
+import { material, smooth } from './palette'
 
 const BASELINE = 500
-const RESULT_FLOOR = 447
+const RESULT_FLOOR = 436
 const RESULT_TOP = 112
 const CENTER = WIDTH / 2
 const PARTICLE_SEED = 759314
@@ -22,20 +23,16 @@ export class Scene {
   readonly ctx: CanvasRenderingContext2D
   scale = 1
   private ratio = 1
-  private cachedTheme = -1
-  private readonly background = document.createElement('canvas')
-  private readonly backgroundCtx = this.background.getContext('2d', { alpha: false })!
-  private readonly grain = document.createElement('canvas')
-  private grainPattern?: CanvasPattern
+  private readonly skies = new Map<number, HTMLCanvasElement>()
+  private centerX = CENTER
   private lastTime = 0
   private cameraHeight = 0
   private zoom = 1
   private baseline = BASELINE
-  private reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+  reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
-    this.makeGrain()
   }
 
   resize(scale: number, deviceRatio = window.devicePixelRatio) {
@@ -43,28 +40,31 @@ export class Scene {
     this.scale = scale
     if (this.canvas.width === Math.round(WIDTH * ratio) && this.canvas.height === Math.round(HEIGHT * ratio)) return
     this.ratio = ratio
-    this.canvas.width = this.background.width = Math.round(WIDTH * ratio)
-    this.canvas.height = this.background.height = Math.round(HEIGHT * ratio)
-    this.backgroundCtx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    this.canvas.width = Math.round(WIDTH * ratio)
+    this.canvas.height = Math.round(HEIGHT * ratio)
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-    this.grainPattern = this.ctx.createPattern(this.grain, 'repeat') ?? undefined
-    this.cachedTheme = -1
   }
 
   draw(game: Game, home = false) {
     this.lastTime = game.time
     const phase = game.scenePhase
     const resolving = phase === 'RESOLVING' && game.landing?.grade !== 'FAIL'
-    const progress = resolving ? smooth(game.phaseTime / game.cameraMs) : 1
-    const score = home ? 0 : game.score - 1 + progress
-    this.drawBackground(Math.max(0, score))
+    const progress = resolving && !this.reduceMotion ? smooth(game.phaseTime / game.cameraMs) : 1
+    const world = home ? 0 : game.zone
+    const transition = !home && game.cleared && !game.cleared.final && phase === 'STAGE_CLEAR'
+      ? smooth(game.phaseTime / 880) : 0
+    const land = game.landing
+    const previousWorld = land?.zoneUp && (resolving || phase === 'STAGE_CLEAR') ? world - 1 : world
+    const blend = game.isJourney && game.cleared ? transition : progress
+    this.drawBackground(Math.max(0, previousWorld), world, blend)
     const viewport = this.canvas.parentElement?.parentElement
-    if (viewport?.classList.contains('viewport')) {
-      const theme = themeAt(Math.max(0, score))
-      viewport.style.setProperty('--sky-edge', theme.high)
-      viewport.style.setProperty('--ground-edge', home || phase === 'RESULT' ? '#231e32' : score <= 12 ? '#443c5a' : theme.low)
+    if (viewport?.classList.contains('viewport') && viewport.dataset.world !== String(world)) {
+      viewport.dataset.world = String(world)
+      viewport.style.setProperty('--sky-edge', skyColors[world][0])
+      viewport.style.setProperty('--ground-edge', home || phase === 'RESULT' ? '#231e32' : skyColors[world][2])
     }
 
+    this.centerX = CENTER
     this.zoom = 1
     this.baseline = BASELINE
     this.cameraHeight = game.height - (resolving ? (game.top?.height ?? 0) * (1 - progress) : 0)
@@ -78,17 +78,15 @@ export class Scene {
     }
 
     if (phase === 'GAME_OVER_ANIMATION' || phase === 'RESULT') {
-      const t = phase === 'RESULT' ? 1 : smooth(game.phaseTime / RESULT_CAMERA_MS)
+      const t = phase === 'RESULT' || this.reduceMotion ? 1 : smooth(game.phaseTime / RESULT_CAMERA_MS)
       const fit = Math.min(1, (RESULT_FLOOR - RESULT_TOP) / Math.max(1, game.height))
       this.zoom = 1 + (fit - 1) * t
       const startFloor = BASELINE + game.height
       this.baseline = startFloor + (RESULT_FLOOR - startFloor) * t
       this.cameraHeight = 0
     }
-    const land = game.landing
     const impact = land && land.grade !== 'FAIL' && phase !== 'RESULT' ? game.time - land.at : Infinity
-    const wind = game.active?.flight?.wind ?? 0
-    if (wind && !this.reduceMotion) this.windParticles(wind)
+    if (game.active && phase === 'AIMING') this.windParticles(game.active)
     if (impact < 95 && !this.reduceMotion) {
       this.baseline += Math.sin(impact / 12) * (1 - impact / 95) * (land?.grade === 'PERFECT' ? 2.4 : 1.5)
     }
@@ -98,59 +96,100 @@ export class Scene {
     if (game.landing?.grade === 'FAIL' && phase !== 'RESULT') {
       const t = phase === 'RESOLVING' ? game.phaseTime : game.phaseTime + FAILURE_RESOLVE_MS
       this.failedBlock(game, game.landing, t)
-    } else if (game.landing && phase !== 'RESULT') this.effects(game.landing)
+    } else if (game.landing && phase !== 'RESULT' && !this.reduceMotion) this.effects(game.landing)
   }
 
-  private drawBackground(score: number) {
-    const bucket = Math.round(score * 24) / 24
-    if (this.cachedTheme !== bucket) {
-      paintBackground(this.backgroundCtx, bucket)
-      if (this.grainPattern) {
-        // Grain is cached with the sky, so the particle layer never affects input latency.
-        const pattern = this.backgroundCtx.createPattern(this.grain, 'repeat')
-        if (pattern) {
-          this.backgroundCtx.fillStyle = pattern
-          this.backgroundCtx.fillRect(0, 0, WIDTH, HEIGHT)
-        }
-      }
-      this.cachedTheme = bucket
+  drawTower(tower: Block[], world: number, detail?: number, top = 100, floor = 492) {
+    this.drawBackground(world)
+    this.centerX = CENTER
+    const height = topOf(tower.at(-1))
+    const fit = Math.min(1, (floor - top) / Math.max(1, height))
+    this.zoom = detail === undefined ? fit : Math.max(fit, 1.35)
+    this.cameraHeight = detail === undefined ? 0 : height * detail
+    this.baseline = detail === undefined ? floor : (top + floor) / 2
+    if (detail !== undefined) {
+      const block = tower[Math.round(detail * (tower.length - 1))]
+      this.centerX = clamp(block?.x ?? CENTER, CENTER / this.zoom, WIDTH - CENTER / this.zoom)
     }
-    this.ctx.drawImage(this.background, 0, 0, WIDTH, HEIGHT)
+    this.platform(1)
+    this.tower(tower)
   }
 
-  private windParticles(wind: number) {
+  private sky(world: number) {
+    let sky = this.skies.get(world)
+    if (!sky) {
+      if (this.skies.size >= 2) this.skies.delete(this.skies.keys().next().value!)
+      sky = document.createElement('canvas')
+      sky.width = WIDTH * 1.5
+      sky.height = HEIGHT * 1.5
+      const context = sky.getContext('2d', { alpha: false })!
+      context.scale(1.5, 1.5)
+      paintBackground(context, world)
+      this.skies.set(world, sky)
+    }
+    return sky
+  }
+
+  private drawBackground(from: number, to = from, blend = 1) {
     const c = this.ctx
-    const direction = Math.sign(wind)
-    const speed = 13 + Math.abs(wind) * 2.3
-    c.strokeStyle = '#fff0ca'
-    c.lineWidth = .85
-    for (let i = 0; i < 12; i++) {
-      const base = randomAt(PARTICLE_SEED, i + 510) * (WIDTH + 32)
-      const x = ((base + this.lastTime / 1000 * speed * direction) % (WIDTH + 32) + WIDTH + 32) % (WIDTH + 32) - 16
-      const y = 145 + randomAt(PARTICLE_SEED + 5, i + 510) * 344
-      c.globalAlpha = .11 + Math.abs(wind) / 360
-      c.beginPath()
-      c.moveTo(x, y)
-      c.lineTo(x - direction * (4 + Math.abs(wind) / 3), y + .7)
-      c.stroke()
+    const time = this.reduceMotion ? 620 : this.lastTime
+    if (from !== to && blend < 1) {
+      c.drawImage(this.sky(from), 0, 0, WIDTH, HEIGHT)
+      if (from === 3) paintAurora(c, time)
+      c.globalAlpha = blend
     }
+    if (blend > 0 || from === to) c.drawImage(this.sky(to), 0, 0, WIDTH, HEIGHT)
     c.globalAlpha = 1
+    if (to === 3) paintAurora(c, time, from === to ? 1 : blend)
   }
 
-  private makeGrain() {
-    const size = 128
-    this.grain.width = this.grain.height = size
-    const c = this.grain.getContext('2d')!
-    const image = c.createImageData(size, size)
-    for (let i = 0; i < size * size; i++) {
-      const random = randomAt(PARTICLE_SEED, i)
-      const shade = random > .55 ? 255 : 0
-      image.data.set([shade, shade, shade, Math.round(random * 7)], i * 4)
+  private windParticles(block: Block) {
+    const c = this.ctx
+    const signal = windSignal(block.flight)
+    if (!signal) return
+    const { direction, strength, speed } = signal
+    const y = this.y(topOf(block)) - 13
+    const markerX = clamp(block.x, 32, WIDTH - 32)
+    c.save()
+    c.lineCap = 'round'
+    c.strokeStyle = '#ffeccc'
+    c.shadowColor = '#392a59'
+    c.shadowBlur = 3
+    c.lineWidth = 1.35
+    c.globalAlpha = .9
+    const end = markerX + direction * 14
+    c.beginPath()
+    c.moveTo(markerX - direction * 3, y)
+    c.lineTo(end, y)
+    c.lineTo(end - direction * 4, y - 3)
+    c.moveTo(end, y)
+    c.lineTo(end - direction * 4, y + 3)
+    for (let i = 0; i < strength; i++) {
+      const x = markerX - direction * (9 + i * 6)
+      c.moveTo(x, y)
+      c.lineTo(x - direction * 1.8, y)
     }
-    c.putImageData(image, 0, 0)
+    c.stroke()
+    c.shadowBlur = 0
+    if (!this.reduceMotion) {
+      c.lineWidth = .9
+      const span = block.width + 77
+      for (let i = 0; i < 4 + strength * 5; i++) {
+        const offset = randomAt(PARTICLE_SEED, i + 510)
+        const t = ((offset + this.lastTime / 1000 * speed / span * direction) % 1 + 1) % 1
+        const x = block.x + (t - .5) * span
+        const h = this.y(topOf(block)) + 13 + (randomAt(PARTICLE_SEED + 5, i + 510) - .5) * 68
+        c.globalAlpha = Math.sin(t * Math.PI) * (.25 + .1 * strength)
+        c.beginPath()
+        c.moveTo(x, h)
+        c.quadraticCurveTo(x - direction * 3, h - 1.3, x - direction * (5 + strength * 3), h - 1)
+        c.stroke()
+      }
+    }
+    c.restore()
   }
 
-  private x(x: number) { return CENTER + (x - CENTER) * this.zoom }
+  private x(x: number) { return CENTER + (x - this.centerX) * this.zoom }
   private y(y: number) { return this.baseline - (y - this.cameraHeight) * this.zoom }
 
   private platform(alpha: number) {
@@ -207,7 +246,8 @@ export class Scene {
     const center = this.x(block.x)
     const bottom = this.y(block.bottom)
     if (bottom - h > HEIGHT + 24 || bottom < -24) return
-    const colors = material(block.n)
+    const weight = block.flight?.weight ?? 'normal'
+    const colors = material(block.n, weight)
     if (angle) {
       c.save()
       c.translate(center, bottom - h / 2)
@@ -237,29 +277,28 @@ export class Scene {
       c.fillRect(x, y, w, Math.min(1.2, h * .1))
       c.fillStyle = colors.dark
       c.fillRect(x, y + h - Math.min(1.3, h * .12), w, Math.min(1.3, h * .12))
-      const weight = block.flight?.weight
-      if (h >= 11 && w >= 18 && weight && weight !== 'normal') {
-        const cx = x + (w - bevel) / 2
-        const cy = y + h * .64
-        const r = Math.min(4, h * .19, w * .17)
+      if (h >= 7 && w >= 17 && weight !== 'normal') {
         c.save()
-        c.globalAlpha *= .85
-        c.strokeStyle = colors.highlight
-        c.lineWidth = Math.min(1.25, this.zoom)
         c.beginPath()
-        if (weight === 'heavy') {
-          c.moveTo(cx - r, cy - r * .65)
-          c.lineTo(cx, cy)
-          c.lineTo(cx + r, cy - r * .65)
-          c.moveTo(cx - r, cy + r * .05)
-          c.lineTo(cx, cy + r * .7)
-          c.lineTo(cx + r, cy + r * .05)
-        } else {
-          c.moveTo(cx - r, cy + r * .36)
-          c.lineTo(cx, cy - r * .65)
-          c.lineTo(cx + r, cy + r * .36)
+        c.rect(x + .7, y + h * .3, w - bevel - 1, h * .63)
+        c.clip()
+        c.lineWidth = Math.min(1.1, this.zoom)
+        c.strokeStyle = colors.highlight
+        c.globalAlpha = weight === 'heavy' ? .37 : .8
+        c.beginPath()
+        for (let dx = -h; dx < w; dx += weight === 'heavy' ? 6 * this.zoom : 19 * this.zoom) {
+          c.moveTo(x + dx, y + h)
+          c.lineTo(x + dx + h * .83, y + h * .29)
+          if (weight === 'light') {
+            c.moveTo(x + dx + 3 * this.zoom, y + h)
+            c.lineTo(x + dx + h * .83 + 3 * this.zoom, y + h * .29)
+          }
         }
         c.stroke()
+        if (weight === 'light') {
+          c.fillStyle = colors.highlight
+          c.fillRect(x, y + h * .57, w, Math.max(.55, this.zoom * .65))
+        }
         c.restore()
       }
     }
