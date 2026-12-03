@@ -30,32 +30,30 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
       model.choose(choice)
     }
     const { weight, wind } = model.active!.flight!
+    if (n === 25) {
+      // Aim away immediately: a slow runner must not get an automatic success before the deliberate miss.
+      await expect.poll(() => touch.aimX(n, weight)).not.toBeNull()
+      await touch.swipe(-327)
+      await touch.tap()
+      await expect(page.locator('#result')).toBeVisible()
+      await expect(page.locator('#result-score')).toHaveText('24')
+      await page.getByRole('button', { name: '이 스테이지 재도전' }).tap()
+      await touch.score(24)
+      await page.waitForTimeout(1050)
+      const elapsedAim = Number((await page.locator('#aim-timer').getAttribute('aria-valuetext'))?.match(/\d+/)?.[0])
+      await page.reload()
+      touch = await TouchGame.attach(page)
+      await page.getByRole('button', { name: /^JOURNEY.*이어가기/ }).tap()
+      await touch.score(24)
+      const resumedAim = Number((await page.locator('#aim-timer').getAttribute('aria-valuetext'))?.match(/\d+/)?.[0])
+      expect(resumedAim).toBeLessThanOrEqual(elapsedAim)
+    }
     await touch.aim(n, compensatedAim(model), weight)
     if ((n - 1) % 8 === 0) {
       const world = WORLDS[model.zone]
       await expect(page.locator('#hud-zone')).toHaveText(world.label)
       await expect(page.locator('#aim-timer')).toHaveAttribute('aria-valuemax',
         String(AIM_WINDOWS[model.zone] + (n === 1 ? 0 : PERFECT_BONUS)))
-      if (n === 25) {
-        const before = await touch.aimX(n, weight)
-        await touch.swipe(-327)
-        await touch.swipe(-327)
-        await touch.tap()
-        await expect(page.locator('#result')).toBeVisible()
-        await expect(page.locator('#result-score')).toHaveText('24')
-        await page.getByRole('button', { name: '이 스테이지 재도전' }).tap()
-        await touch.score(24)
-        await touch.aim(n, before!, weight)
-        await page.waitForTimeout(1050)
-        const elapsedAim = Number((await page.locator('#aim-timer').getAttribute('aria-valuetext'))?.match(/\d+/)?.[0])
-        await page.reload()
-        touch = await TouchGame.attach(page)
-        await page.getByRole('button', { name: /^JOURNEY.*이어가기/ }).tap()
-        await touch.score(24)
-        const resumedAim = Number((await page.locator('#aim-timer').getAttribute('aria-valuetext'))?.match(/\d+/)?.[0])
-        expect(resumedAim).toBeLessThanOrEqual(elapsedAim)
-        await touch.aim(n, compensatedAim(model), weight)
-      }
       await page.screenshot({ path: info.outputPath(`world-${model.zone}-${world.label.toLowerCase()}.png`), scale: 'css' })
     }
     if (wind && !windCaptured) {
