@@ -48,3 +48,24 @@ test('Journey checkpoints and the postcard viewer run offline on the production 
   await touch.score(8)
   await touch.place(9, 180)
 })
+
+test('the cached guide plays its procedural score and a real drop offline', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'cloudflare-assets', 'Exercise the deployed asset configuration')
+  await page.addInitScript(() => {
+    const observed = { notes: 0 }
+    Object.assign(window, { offlineAudio: observed })
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) { observed.notes++; return start.apply(this, args) }
+  })
+  await page.goto('/')
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+  await context.setOffline(true)
+  await page.reload()
+  await page.getByRole('button', { name: '가이드 시작' }).tap()
+  const guide = page.getByRole('dialog', { name: '밀고 떨어뜨리기' })
+  await expect.poll(() => page.evaluate(() => (window as Window & { offlineAudio?: { notes: number } }).offlineAudio!.notes)).toBeGreaterThan(0)
+  await guide.getByLabel('가이드 블록 연습 영역').tap({ position: { x: 177, y: 330 } })
+  await expect(guide.locator('#guide-result')).toHaveText('착지했어요.')
+  await guide.getByRole('button', { name: '가이드 닫기' }).tap()
+  await expect(page.locator('#home-best')).toHaveText('0')
+})

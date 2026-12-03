@@ -1,4 +1,4 @@
-import type { Settings } from '../audio/sound'
+import { DEFAULT_EFFECTS_VOLUME, DEFAULT_MUSIC_VOLUME, type Settings } from '../audio/sound'
 import { utcDay } from '../engine/random'
 import { PRESSURE_VERSION } from '../engine/pressure'
 import { experimentKey, type Experiment } from './experiments'
@@ -55,6 +55,10 @@ function prefs(profile: Profile, input?: Record<string, unknown>) {
     if (typeof input.settings.sound === 'boolean') profile.settings.sound = input.settings.sound
     else if (input.version === 0 && typeof input.settings.muted === 'boolean') profile.settings.sound = !input.settings.muted
     if (typeof input.settings.vibration === 'boolean') profile.settings.vibration = input.settings.vibration
+    for (const key of ['musicVolume', 'effectsVolume'] as const) {
+      const volume = input.settings[key]
+      if (typeof volume === 'number' && Number.isFinite(volume)) profile.settings[key] = Math.min(100, Math.max(0, Math.round(volume)))
+    }
   }
   profile.tutorial = typeof input.tutorial === 'boolean' ? input.tutorial : count(input.plays) === 0
 }
@@ -68,7 +72,9 @@ export class Store {
     this.key = experiment ? `drop.profile.v4.${experimentKey(experiment)}` : KEY
     if (experiment) {
       this.profile.version = PRESSURE_VERSION
-      prefs(this.profile, load(driver, experiment.lab ? 'drop.profile.v4.standard' : KEY))
+      this.profile.settings.musicVolume = DEFAULT_MUSIC_VOLUME
+      this.profile.settings.effectsVolume = DEFAULT_EFFECTS_VOLUME
+      prefs(this.profile, load(driver, experiment.lab ? 'drop.profile.v4.standard' : KEY) ?? load(driver, LEGACY_KEY))
       this.profile.tutorial = true
     }
     const old = load(driver, LEGACY_KEY)

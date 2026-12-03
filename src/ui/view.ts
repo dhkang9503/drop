@@ -1,16 +1,22 @@
 import { type Game, type Mode } from '../engine/game'
-import type { Settings } from '../audio/sound'
+import { DEFAULT_EFFECTS_VOLUME, DEFAULT_MUSIC_VOLUME, type Settings } from '../audio/sound'
+import { APP_VERSION, BUILD_ID } from '../build'
 import { clamp, ZONES } from '../engine/rules'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
 import { STAGE_SIZE, WORLDS } from '../engine/journey'
 import { material } from '../render/palette'
 import { windSignal } from '../render/wind'
 
-export type Action = 'play' | 'daily' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' | 'share' | 'continue' | 'journey' | 'stages' | 'collection' | 'gallery' | 'help' | 'music' | 'motion' | 'export' | 'small' | 'large' | 'skip' | 'save-tower' | 'inspect'
+export type Action = 'play' | 'daily' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' | 'share' | 'continue' | 'journey' | 'stages' | 'collection' | 'gallery' | 'help' | 'music' | 'motion' | 'export' | 'small' | 'large' | 'skip' | 'save-tower' | 'inspect' | 'guide' | 'dismiss-guide'
+export type Volume = 'musicVolume' | 'effectsVolume'
 const icon = (action: Action, label: string, content: string, extra = '') =>
   `<button class="icon ${extra}" type="button" data-action="${action}" aria-label="${label}">${content}</button>`
 const key = (action: Action, style: string, label: string, id = '') =>
   `<button class="${style}" type="button" data-action="${action}" ${id ? `id="${id}"` : ''}>${label}</button>`
+const slider = (setting: Volume, label: string, initial: number) => `<label class="volume-row">
+  <span>${label}</span><output id="${setting}-value">${initial}%</output>
+  <input id="${setting}" data-volume="${setting}" type="range" min="0" max="100" step="1" value="${initial}" aria-label="${label}">
+</label>`
 
 type JourneyUi = { resumable: boolean; motion: boolean; music: boolean; windHint: boolean; inspecting: boolean }
 const dots = Array.from({ length: STAGE_SIZE }, () => '<i></i>').join('')
@@ -57,7 +63,7 @@ export class View {
   private shareTimer?: ReturnType<typeof setTimeout>
   private visible?: HTMLElement
 
-  constructor(root: HTMLElement, handle: (action: Action) => void) {
+  constructor(root: HTMLElement, handle: (action: Action) => void, setVolume?: (kind: Volume, value: number) => void) {
     this.root = root
     root.innerHTML = `
       <div class="viewport">
@@ -76,12 +82,16 @@ export class View {
 
             </div>
             <div class="home-actions">
+              <div class="guide-notice" id="guide-notice" hidden>
+                <span id="guide-notice-text"></span>
+                ${key('guide', 'utility', '가이드 시작')}${icon('dismiss-guide', '안내 숨기기', '×')}
+              </div>
               ${key('continue', 'secondary', '이어서 플레이', 'continue-game')}
               ${key('journey', 'primary journey', '<span>JOURNEY</span><small>하늘을 향한 여정</small>', 'journey')}
               <div class="other-modes">${key('play', 'secondary', 'CLASSIC')}
                 ${key('daily', 'secondary daily', '<i aria-hidden="true"></i> DAILY')}</div>
               <nav class="archives" aria-label="여정 기록">
-                ${key('stages', 'utility', '스테이지')}${key('collection', 'utility', '풍경')}${key('gallery', 'utility', '탑 갤러리')}
+                ${key('stages', 'utility', '스테이지')}${key('collection', 'utility', '풍경')}${key('gallery', 'utility', '탑 갤러리')}${key('guide', 'utility', '가이드')}
               </nav>
             </div>
           </section>
@@ -141,15 +151,21 @@ export class View {
             </div>
           </section>
           <section class="modal" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
-            <div class="card">
+            <div class="card settings-card">
               <h2 id="settings-title">설정</h2>
-              ${key('sound', 'secondary toggle-row', '<span>효과음</span><span></span>', 'sound')}
               ${key('music', 'secondary toggle-row', '<span>배경 사운드</span><span></span>', 'music')}
-              ${key('motion', 'secondary toggle-row', '<span>모션 감소</span><span></span>', 'motion')}
-              ${key('vibration', 'secondary toggle-row', '<span>진동</span><span></span>', 'vibration')}
+              ${slider('musicVolume', '음악 음량', DEFAULT_MUSIC_VOLUME)}
+              ${key('sound', 'secondary toggle-row', '<span>효과음</span><span></span>', 'sound')}
+              ${slider('effectsVolume', '효과음 음량', DEFAULT_EFFECTS_VOLUME)}
+              <div class="settings-toggles">
+                ${key('motion', 'secondary toggle-row', '<span>모션 감소</span><span></span>', 'motion')}
+                ${key('vibration', 'secondary toggle-row', '<span>진동</span><span></span>', 'vibration')}
+              </div>
+              ${key('guide', 'secondary', '인터랙티브 가이드')}
               ${key('help', 'secondary', '환경과 블록 도움말')}
               ${key('export', 'utility', '플레이 데이터 JSON 내보내기')}
               ${key('close', 'utility', '닫기')}
+              <footer class="build-info" aria-label="앱 버전과 빌드"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
             </div>
           </section>
         </div>
@@ -189,12 +205,24 @@ export class View {
       const element = (event.target as Element).closest<HTMLButtonElement>('button[data-action]')
       if (element) handle(element.dataset.action as Action)
     })
+    root.addEventListener('input', event => {
+      const input = event.target
+      if (input instanceof HTMLInputElement && (input.dataset.volume === 'musicVolume' || input.dataset.volume === 'effectsVolume')) {
+        setVolume?.(input.dataset.volume, input.valueAsNumber)
+      }
+    })
   }
 
   get configuring() { return this.settingsOpen }
 
   configure(open: boolean) {
     this.settingsOpen = open
+    this.settings.hidden = !open
+  }
+
+  guideNotice(open: boolean, returning: boolean) {
+    this.get('guide-notice').hidden = !open
+    this.text('guide-notice-text', returning ? '인터랙티브 가이드가 생겼어요.' : '블록을 먼저 연습해 볼까요?')
   }
 
   toast(message: string) {
@@ -212,7 +240,7 @@ export class View {
     const wind = windSignal(game.active?.flight)
     const zone = WORLDS[game.isJourney ? game.stage : game.zone]
     const signature = [game.phase, game.score, game.session.mode, game.perfect, game.maxStreak, game.style,
-      best, homeBest, tutorial, settings.sound, settings.vibration, canContinue, this.settingsOpen, game.nearRecord,
+      best, homeBest, tutorial, settings.sound, settings.vibration, settings.musicVolume, settings.effectsVolume, canContinue, this.settingsOpen, game.nearRecord,
       wind?.direction, wind?.strength, archive?.zone, archive?.best, archive?.previous, archive?.hasCheckpoint, libraryOpen, journey?.resumable,
       journey?.motion, journey?.music, journey?.windHint, journey?.inspecting, game.cleared?.stars,
       game.choices?.small.width, game.choices?.large.width].join(',')
@@ -286,6 +314,11 @@ export class View {
       this.toggle(this.get<HTMLButtonElement>('motion'), journey?.motion ?? false)
       this.toggle(this.sound, settings.sound)
       this.toggle(this.vibration, settings.vibration)
+      for (const [id, volume] of [['musicVolume', settings.musicVolume ?? DEFAULT_MUSIC_VOLUME],
+        ['effectsVolume', settings.effectsVolume ?? DEFAULT_EFFECTS_VOLUME]] as const) {
+        this.get<HTMLInputElement>(id).value = String(volume)
+        this.text(`${id}-value`, `${volume}%`)
+      }
       const overlay = this.settingsOpen ? this.settings : game.phase === 'PAUSED' ? this.paused : undefined
       this.home.inert = this.hud.inert = this.result.inert = Boolean(overlay) || libraryOpen
       this.settings.inert = libraryOpen

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
@@ -23,8 +24,17 @@ function offlineApp(): Plugin {
   }
 }
 
+const packageVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string
+function releaseBuild() {
+  const deployed = process.env.CF_PAGES_COMMIT_SHA ?? process.env.WORKERS_CI_COMMIT_SHA ?? process.env.GITHUB_SHA
+  if (deployed && /^[a-f0-9]{7,64}$/i.test(deployed)) return deployed.slice(0, 12)
+  try { return execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() }
+  catch { return 'local' }
+}
+
 export default defineConfig({
   plugins: [offlineApp()],
+  define: { __DROP_VERSION__: JSON.stringify(packageVersion), __DROP_BUILD__: JSON.stringify(releaseBuild()) },
   server: {
     watch: { ignored: ['**/work/**', '**/playwright-report/**', '**/test-results/**', '**/output/**'] },
   },
