@@ -67,3 +67,29 @@ test('DAILY uses the same immediate timer in fresh and returning browser context
   await expect(meter).toHaveAttribute('data-band', '0')
   await expect(meter).toHaveAttribute('aria-valuemax', '6000')
 })
+
+test('the browser visibility event suspends the active timer until touch resume', async ({ page }, info) => {
+  test.skip(info.project.name !== 'tall-touch', 'Visibility policy is shared across viewports')
+  await page.goto('/?pressure=standard&seed=107')
+  await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
+  const touch = await TouchGame.attach(page)
+  await touch.place(1, 180)
+  await expect(page.locator('#aim-timer')).toBeVisible()
+  // Headless Chromium keeps tabs visible. Simulate the platform visibility signal, not game state.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.getByRole('dialog', { name: '일시정지' })).toBeVisible()
+  const fraction = () => page.locator('#aim-timer').evaluate(node => (node as HTMLElement).style.getPropertyValue('--timer-spent'))
+  const paused = await fraction()
+  await page.waitForTimeout(1200)
+  expect(await fraction()).toBe(paused)
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.getByRole('button', { name: '계속하기' }).tap()
+  await expect.poll(fraction).not.toBe(paused)
+  await touch.place(2, 180)
+})
