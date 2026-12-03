@@ -9,6 +9,7 @@ import { Playback, Recorder } from './replay/replay'
 import { Store } from './storage/store'
 import { JourneyStore } from './storage/journey'
 import { Usage } from './storage/usage'
+import { registerOfflineUpdates } from './offline/updates'
 import './ui/style.css'
 
 function localDriver() {
@@ -179,7 +180,12 @@ function action(value: Action) {
       } else start(game.session.mode)
       break
     }
-    case 'home': input.reset(); feedback.pause(); game.home(); break
+    case 'home':
+      input.reset()
+      feedback.pause()
+      game.home()
+      offlineUpdates?.check()
+      break
     case 'pause': pause(); break
     case 'resume': feedback.unlock(); since = performance.now(); game.resume(); break
     case 'share': void share(); break
@@ -249,11 +255,9 @@ function frame(now: number) {
     { best: store.legacy.best, hasCheckpoint: Boolean(store.legacy.checkpoint), zone: store.profile.zoneRecord },
     { resumable: Boolean(journey.furthest), windHint: wind && game.time < windHintUntil,
       inspecting, music: journey.music, motion: scene.reduceMotion }, library.openNow)
+  offlineUpdates?.apply()
   requestAnimationFrame(frame)
 }
 
+const offlineUpdates = registerOfflineUpdates(() => game.phase === 'HOME' && !library.openNow && !view.configuring)
 requestAnimationFrame(frame)
-
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register('/sw.js').catch(() => undefined)
-}
