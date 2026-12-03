@@ -1,4 +1,4 @@
-import { scheduleLanding } from '../../src/audio/sound'
+import { scheduleLanding, scheduleWarning } from '../../src/audio/sound'
 import { Library } from '../../src/ui/library'
 import { JourneyStore } from '../../src/storage/journey'
 import type { Grade, Weight } from '../../src/engine/rules'
@@ -9,7 +9,7 @@ import { View } from '../../src/ui/view'
 import '../../src/ui/style.css'
 import './promo.css'
 
-type SoundCue = { time: number; grade: Grade; streak: number; zoneUp?: boolean; newRecord?: boolean; weight?: Weight; stars?: number }
+type SoundCue = { time: number; grade: Grade; streak: number; zoneUp?: boolean; newRecord?: boolean; weight?: Weight; stars?: number } | { time: number; warning: 1 | 2 }
 export type Capture = {
   start: (replay: Replay, title: string) => void;
   gallery: () => void;
@@ -61,7 +61,10 @@ const capture: Capture = {
     const sampleRate = 48000
     const frames = Math.ceil(sampleRate * seconds)
     const audio = new OfflineAudioContext(1, frames, sampleRate)
-    for (const cue of cues) scheduleLanding(audio, cue.grade, cue.streak, cue.time, cue)
+    for (const cue of cues) {
+      if ('warning' in cue) scheduleWarning(audio, cue.warning, cue.time)
+      else scheduleLanding(audio, cue.grade, cue.streak, cue.time, cue)
+    }
     const mix = (await audio.startRendering()).getChannelData(0)
     const bytes = new Uint8Array(44 + frames * 2)
     const header = new DataView(bytes.buffer)

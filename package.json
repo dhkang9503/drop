@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,7 +22,8 @@
     "stress": "node --expose-gc --import tsx scripts/stress.ts",
     "sim:v2": "tsx scripts/sim-v2.ts",
     "capture:tour": "tsx scripts/capture-tour.ts",
-    "sim:journey": "tsx scripts/sim-journey.ts"
+    "sim:journey": "tsx scripts/sim-journey.ts",
+    "sim:pressure": "tsx scripts/sim-pressure.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

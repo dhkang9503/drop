@@ -69,6 +69,11 @@ function scheduleTones(context: BaseAudioContext, tones: Tone[], time: number) {
   }
 }
 
+export function scheduleWarning(context: BaseAudioContext, band: 1 | 2, at: number) {
+  const note = band === 2 ? 587 : 440
+  scheduleTones(context, [{ from: note, to: note * .94, gain: band === 2 ? .085 : .048, delay: 0, duration: .095 }], at)
+}
+
 export class Feedback {
   private context?: AudioContext
   private noise?: AudioBuffer
@@ -91,6 +96,12 @@ export class Feedback {
     }
     if (this.settings.vibration && typeof navigator.vibrate === 'function') {
       navigator.vibrate(grade === 'FAIL' ? 29 : grade === 'PERFECT' ? 19 : 9)
+    }
+  }
+
+  warn(band: 1 | 2) {
+    if (this.settings.sound && this.context?.state === 'running') {
+      scheduleWarning(this.context, band, this.context.currentTime)
     }
   }
 

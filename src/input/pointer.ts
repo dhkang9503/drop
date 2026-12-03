@@ -1,6 +1,6 @@
 type Point = { x: number; y: number }
 type Gesture = { start: Point; since: number; lastX: number; mode: 'pending' | 'horizontal' | 'vertical' }
-type Controls = { canAim: () => boolean; move: (dx: number) => void; drop: () => void; scale: () => number }
+type Controls = { sync?: (at: number) => void; touch?: () => void; canAim: () => boolean; move: (dx: number) => void; drop: () => void; scale: () => number }
 const THRESHOLD = 8
 const TAP_MS = 250
 
@@ -31,12 +31,14 @@ export class PointerInput {
 
   private down = (event: PointerEvent) => {
     if (event.button !== 0) return
+    this.controls.sync?.(event.timeStamp)
     this.pointers.add(event.pointerId)
     this.surface.setPointerCapture(event.pointerId)
     if (this.pointers.size !== 1 || !event.isPrimary || !this.controls.canAim()) {
       this.gesture = undefined
       return
     }
+    this.controls.touch?.()
     const point = this.point(event)
     this.gesture = { start: point, lastX: point.x, since: event.timeStamp, mode: 'pending' }
   }
@@ -56,12 +58,14 @@ export class PointerInput {
   }
 
   private move = (event: PointerEvent) => {
+    this.controls.sync?.(event.timeStamp)
     if (!this.pointers.has(event.pointerId) || this.pointers.size !== 1) return
     for (const sample of event.getCoalescedEvents?.() ?? []) this.applyPoint(this.point(sample))
     this.applyPoint(this.point(event))
   }
 
   private up = (event: PointerEvent) => {
+    this.controls.sync?.(event.timeStamp)
     if (!this.pointers.has(event.pointerId)) return
     if (this.pointers.size === 1) this.applyPoint(this.point(event))
     const gesture = this.gesture
