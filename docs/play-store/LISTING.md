@@ -3,6 +3,8 @@
 | 필드 | en-US | ko-KR |
 | --- | --- | --- |
 | 앱 이름 | DROP | DROP |
+| 개발자 | DraftLabs Studio | DraftLabs Studio |
+| 지원 이메일 | draftlabs.dev@gmail.com | draftlabs.dev@gmail.com |
 | 짧은 설명 | Stack blocks with one tap and discover 20 changing skies. | 한 번씩 탭해 블록을 쌓고, 스무 가지 하늘을 만나세요. |
 | 유형과 카테고리 | Game · Casual | 게임 · 캐주얼 |
 | Android UI 언어 | English | 영어 |
@@ -47,3 +49,5 @@ There are no full-screen ads that interrupt a run. DROP displays a bottom banner
 | Records | Daily calendar and all-time best score. | 날짜별 기록 캘린더와 역대 최고 점수. |
 
 앱 이름 30자, 짧은 설명 80자, 전체 설명 4,000자 한도를 적용한다. 실제로 판매 준비가 끝난 빌드에 위 문구를 사용한다. [스토어 등록 정보 도움말](https://support.google.com/googleplay/android-developer/answer/9859152) · [Google Play 그래픽 규격](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en)
+
+스토어의 개발자 웹사이트와 개인정보 처리방침에는 공식 URL을 사용한다. [앱 소개](https://drop.dhkang9503.workers.dev/app.html) · [개인정보 처리방침](https://drop.dhkang9503.workers.dev/privacy.html) · [서비스 이용약관](https://drop.dhkang9503.workers.dev/terms.html) · [지원](https://drop.dhkang9503.workers.dev/support.html)

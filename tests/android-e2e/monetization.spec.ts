@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { AdScreen } from '../../src/platform/monetization'
+import { OFFICIAL_SITE } from '../../src/share-link'
 import { TouchGame } from '../e2e/touch'
 import { seedPlay } from '../e2e/seed'
 
@@ -12,6 +13,19 @@ async function dimensions(page: Page) {
   const box = (await page.locator('.stage').boundingBox())!
   return { width: box.width, height: box.height }
 }
+
+test('Android settings offer the three official legal and support links', async ({ page }) => {
+  await page.goto('/?mockBilling=offline')
+  await settings(page)
+  const links = page.getByRole('navigation', { name: 'Legal and support' })
+  await expect(links.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', `${OFFICIAL_SITE}privacy.html`)
+  await expect(links.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', `${OFFICIAL_SITE}terms.html`)
+  const support = links.getByRole('link', { name: 'Support', exact: true })
+  await expect(support).toHaveAttribute('href', `${OFFICIAL_SITE}support.html`)
+  await page.route(`${OFFICIAL_SITE}support.html`, route => route.fulfill({ body: 'DROP Support' }))
+  await support.tap()
+  await expect(page).toHaveURL(`${OFFICIAL_SITE}support.html`)
+})
 
 test('separates the reserved native slot from touch, preserves it through a result and retry', async ({ page }) => {
   await seedPlay(page)

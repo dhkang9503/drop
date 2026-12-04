@@ -1,6 +1,18 @@
 name: DROP Play Bundle
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Verify the upload settings or build the Play App Bundle
+        type: choice
+        options: [preflight, bundle]
+        default: bundle
+      expected_admob_app_id:
+        description: Optional public AdMob app ID to compare with play-upload
+        type: string
+      expected_admob_banner_id:
+        description: Optional public AdMob banner ID to compare with play-upload
+        type: string
   pull_request:
     paths:
       - '.github/workflows/play-release.yml'
@@ -33,6 +45,7 @@ jobs:
         run: |
           bash -n scripts/android/bundletool.sh
           bash -n scripts/android/verify-upload-signature.sh
+          bash -n scripts/android/verify-upload-config.sh
           python3 -m py_compile scripts/android/verify-release.py
           guard="$RUNNER_TEMP/drop-release-guard.log"
           if (cd android && ./gradlew --no-daemon :app:preReleaseBuild) > "$guard" 2>&1; then
@@ -49,21 +62,48 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: '24'
-          cache: npm
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - name: Verify upload signing and AdMob configuration
+        env:
+          DROP_ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.DROP_ANDROID_UPLOAD_KEYSTORE_B64 }}
+          DROP_ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.DROP_ANDROID_UPLOAD_STORE_PASSWORD }}
+          DROP_ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.DROP_ANDROID_UPLOAD_KEY_ALIAS }}
+          DROP_ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.DROP_ANDROID_UPLOAD_KEY_PASSWORD }}
+          DROP_ANDROID_UPLOAD_CERT_SHA256: ${{ vars.DROP_ANDROID_UPLOAD_CERT_SHA256 }}
+          DROP_ANDROID_DEBUG_CERT_SHA256: ${{ vars.DROP_ANDROID_DEBUG_CERT_SHA256 }}
+          DROP_ADMOB_APP_ID: ${{ vars.DROP_ADMOB_APP_ID }}
+          DROP_ADMOB_BANNER_ID: ${{ vars.DROP_ADMOB_BANNER_ID }}
+          EXPECTED_ADMOB_APP_ID: ${{ inputs.expected_admob_app_id }}
+          EXPECTED_ADMOB_BANNER_ID: ${{ inputs.expected_admob_banner_id }}
+          BILLING_CONFIGURED: ${{ vars.DROP_PLAY_BILLING_PUBLIC_KEY != '' }}
+        run: |
+          bash scripts/android/verify-upload-config.sh
+          if [[ "$BILLING_CONFIGURED" == true ]]; then
+            echo 'A Play Billing public key is configured. Its format is checked by the release build.'
+          else
+            echo 'The Play Billing public key is still required to build the AAB.'
+          fi
+      - uses: actions/setup-node@v7.2.0
+        if: inputs.operation == 'bundle'
+        with:
+          node-version: '24'
+          cache: npm
       - run: npm ci
+        if: inputs.operation == 'bundle'
       - run: npm run lint && npm run typecheck && npm test
+        if: inputs.operation == 'bundle'
       - run: bash scripts/android/ci-sdk.sh 'platforms;android-36' 'build-tools;35.0.0'
+        if: inputs.operation == 'bundle'
       - run: npm run android:sync
+        if: inputs.operation == 'bundle'
       - run: bash scripts/android/bundletool.sh "$RUNNER_TEMP/bundletool.jar"
+        if: inputs.operation == 'bundle'
       - name: Build and verify upload-signed AAB
+        if: inputs.operation == 'bundle'
         id: package
         env:
           DROP_ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.DROP_ANDROID_UPLOAD_KEYSTORE_B64 }}
@@ -109,6 +149,7 @@ jobs:
           (cd "$output" && sha256sum "$artifact.aab" > SHA256SUMS)
           echo "name=$artifact" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
+        if: inputs.operation == 'bundle'
         with:
           name: ${{ steps.package.outputs.name }}
           path: work/play-bundle/

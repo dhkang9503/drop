@@ -12,7 +12,7 @@ Android는 Google Mobile Ads SDK 25.5.0, UMP 4.0.0, Google Play Billing 9.1.0을
 
 ## 광고 동의 및 개인정보
 
-UMP가 광고 요청 가능 상태를 제공하며, 필요한 초기 동의 양식은 홈에서 표시한다. 개인정보 옵션이 필요하다고 UMP가 보고할 때 설정에서 **Privacy options**를 제공한다. SDK 초기화와 광고 요청에는 동의 상태를 적용한다. 영문 초안은 `public/privacy.html`에 있다. 게시자와 연락처, 효력일 및 데이터 처리 설명을 확정한 뒤 공식으로 사용한다. [UMP 설정](https://developers.google.com/admob/android/privacy) · [SDK Data safety 공개 안내](https://developers.google.com/admob/android/privacy/play-data-disclosure) · [Play 사용자 데이터 정책](https://support.google.com/googleplay/android-developer/answer/10144311)
+UMP가 광고 요청 가능 상태를 제공하며, 필요한 초기 동의 양식은 홈에서 표시한다. 개인정보 옵션이 필요하다고 UMP가 보고할 때 설정에서 **Privacy options**를 제공한다. SDK 초기화와 광고 요청에는 동의 상태를 적용한다. 개발자와 연락처, 효력일 및 데이터 처리는 공식 영·한 방침에 기록한다. [DROP 개인정보 처리방침](https://drop.dhkang9503.workers.dev/privacy.html) · [UMP 설정](https://developers.google.com/admob/android/privacy) · [SDK Data safety 공개 안내](https://developers.google.com/admob/android/privacy/play-data-disclosure)
 
 ## 구매 상태
 

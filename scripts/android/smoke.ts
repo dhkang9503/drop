@@ -404,6 +404,10 @@ try {
   shell('input', 'keyevent', '4')
   await expect(restarted.getByRole('dialog', { name: 'Records' })).toBeHidden()
   await openSettings(restarted)
+  const legal = restarted.getByRole('navigation', { name: 'Legal and support' })
+  await expect(legal.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', /\/privacy\.html$/)
+  await expect(legal.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', /\/terms\.html$/)
+  await expect(legal.getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', /\/support\.html$/)
   await expect(restarted.locator('.build-info')).toContainText(`DROP v${release.version}`)
   for (const name of ['Music', 'Sound effects', 'Haptics']) {
     await expect(restarted.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'false')

@@ -1,6 +1,6 @@
-# DROP v0.12 출시 체크리스트
+# DROP v0.12.1 출시 체크리스트
 
-기준일 2026-12-04. Android 후보 버전은 **0.12.0 / 1200**이다. 정식 패키지는 `com.dhkang9503.drop`, QA 패키지는 `com.dhkang9503.drop.debug`다. 두 패키지의 설치와 로컬 데이터는 각각 독립적이다.
+기준일 2026-12-05. Android 후보 버전은 **0.12.1 / 1201**이다. 정식 패키지는 `com.dhkang9503.drop`, QA 패키지는 `com.dhkang9503.drop.debug`다. 두 패키지의 설치와 로컬 데이터는 각각 독립적이다. 개발자 표시명은 **DraftLabs Studio**, 공개 지원 주소는 **draftlabs.dev@gmail.com**이다.
 
 ## 상태
 
@@ -11,9 +11,11 @@
 | Android PR #16 | 완료 | Android 및 웹 CI를 통과하고 `6517c01589c04e64c9ef82a036b80c1c30ecd274`로 병합했다. 빠른 화면 잠금에서도 게임과 타이머가 일시정지되도록 화면 꺼짐 이벤트를 처리한다. |
 | 고정 QA APK 업데이트 | 완료 | API 36 에뮬레이터에서 서로 다른 CI 실행의 v0.11.0 (1100)에서 v0.12.0 (1200)으로 앱 삭제 없이 업데이트했다. 최고 기록, 일별 기록, 설정과 캐릭터 쿨다운을 확인했다. [교차 업데이트 검사](https://github.com/dhkang9503/drop/actions/runs/47355323319) |
 | 0.12의 QA APK, 그래픽과 등록 문구 | 완료 | QA APK는 파일 체크섬과 서명을 확인한다. [영어·한국어 등록 문구](play-store/LISTING.md)와 [그래픽](play-store/images)을 함께 사용한다. |
-| Play 업로드 서명과 실제 계정 설정 | PM 설정 필요 | Play App Signing, 업로드 키, 검증된 AdMob ID, Play RSA 공개 키가 필요하다. |
-| 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. 저장소에 설치된 실제 설정으로 빌드한 AAB는 별도 결과다. |
-| 개인정보 처리방침과 지원, 공식 페이지 | PM 설정 필요 | 초안에 게시자, 문의 주소, 효력일을 채운 뒤 URL의 공개 접근과 앱 내 링크를 확인한다. |
+| Play 업로드 서명·AdMob 설정 | 완료 | `play-upload`에서 실제 업로드 키로 인증서 요청을 서명해 검증했다. 업로드 인증서의 SHA-256은 등록한 지문과 일치했고 QA 인증서와 달랐다. 두 광고 ID는 제공받은 값 및 공개 게시자 레코드와 일치했다. [등록 설정 검사](https://github.com/dhkang9503/drop/actions/runs/47365158979) |
+| Google 계정 확인·Play Billing 공개 키 | PM 설정 필요 | Play Console과 AdMob 본인 인증 심사 이후 정식 패키지로 앱을 만들고 Play RSA 공개 키를 등록한다. |
+| 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. v0.12.1 출시용 AAB에는 Play Billing 공개 키 등록이 필요하다. |
+| 공식 사이트·법적 문서·지원 | 완료 | 앱 소개, 지원, 영·한 개인정보 처리방침과 이용약관을 준비했다. Android 설정에서 공식 URL을 외부 브라우저로 연다. |
+| app-ads.txt와 Search Console | PM 확인 필요 | 실제 게시자 레코드를 제공한다. AdMob 스니펫 대조와 크롤링 상태 확인, Search Console의 실제 인증 파일 발급은 계정에서 진행한다. |
 | AdMob 배너, UMP, Google Play 구매·복원·환불 | 실제 계정 테스트 필요 | 테스트 기기와 라이선스 테스터를 등록하고 아래 시나리오를 검증한다. |
 | App content 선언과 테스트 트랙 | PM 설정 필요 | 실제 운영 정보와 정책 선택을 확인하고 트랙에 직접 제출한다. |
 | 플레이 중 배너 정책 및 유료 구매 보안 | 출시 차단 문제 | 수익 광고·유료 판매에 앞서 오클릭 검증과 아래 출시 판단을 완료한다. |
@@ -90,8 +92,8 @@ unset DROP_UPLOAD_PASSWORD DROP_UPLOAD_KEY_PASSWORD
 gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-upload --body "$DROP_UPLOAD_PIN"
 ```
 
-4. **Settings → Environments → play-upload → Environment variables**에 앱에 귀속된 `DROP_ADMOB_APP_ID`, `DROP_ADMOB_BANNER_ID`, `DROP_PLAY_BILLING_PUBLIC_KEY`를 넣는다. 앞의 두 값은 AdMob이 발급한 Android App ID와 320×50 배너 단위 ID다. 마지막 값은 Play Console 앱의 수익 창출 라이선스 RSA **공개** 키다. Actions가 이 값을 Gradle의 `dropAdMobAppId`, `dropAdMobBannerId`, `dropPlayBillingPublicKey`에 연결한다.
-5. 출시 워크플로가 기본 브랜치에 반영되면 승인된 브랜치에서 **Actions → DROP Play Bundle → Run workflow**를 실행한다. 성공 Artifact에 AAB, `SHA256SUMS`, 공개 인증서 지문, 패키지·권한 보고서가 들어간다. ZIP을 푼 후 `sha256sum -c SHA256SUMS`를 실행한다. Play Console에 등록한 업로드 인증서 지문과 비교하고 Play가 서명한 단말 배포 APK의 지문과 구분한다. 워크플로에는 Console 업로드 단계가 없다.
+4. **Settings → Environments → play-upload → Environment variables**에 등록한 `DROP_ADMOB_APP_ID`는 `ca-app-pub-9209199149355545~1849097152`, `DROP_ADMOB_BANNER_ID`는 `ca-app-pub-9209199149355545/7460129440`이다. **Actions → DROP Play Bundle → Run workflow**에서 `operation=preflight`를 선택하면 업로드 인증서 지문, 실제 개인 키 서명, QA 키와의 분리, 광고 ID 요건을 검사한다. 두 비교 입력에 위 광고 ID를 넣으면 등록값과 정확히 일치하는지도 확인한다. 검사는 Play Billing 공개 키 등록 전에도 실행할 수 있으며 AAB를 만들지 않는다.
+5. Play Console에서 정식 패키지 `com.dhkang9503.drop` 앱을 선택한 뒤 **Monetize with Play → Monetization setup → Licensing**에서 앱의 Base64 RSA 공개 키를 복사한다. GitHub의 같은 `play-upload` 환경에서 **Environment variables → Add variable**에 이름 `DROP_PLAY_BILLING_PUBLIC_KEY`로 값을 한 줄로 붙여 넣는다. **Actions → DROP Play Bundle → Run workflow**에서 승인된 `main`과 `operation=bundle`을 선택한다. 성공 Artifact의 AAB와 `SHA256SUMS`, 인증서·권한 보고서를 함께 내려받아 `sha256sum -c SHA256SUMS`를 실행한다. Play Console에 등록할 업로드 인증서와 Play가 단말 배포용 APK에 쓰는 인증서는 각각 확인한다. [Play 라이선스 키](https://support.google.com/googleplay/android-developer/answer/186113?hl=en)
 6. Console에 이미 사용된 최대 versionCode를 확인한다. 더 높은 값이 필요하면 `android-release.json`을 올리고 새 번들을 만든다. 같은 번들은 변경 없이 한 트랙에서 다음 트랙으로 승격할 수 있다. [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en) · [Android App Bundle](https://developer.android.com/guide/app-bundle)
 
 | 빌드 | 광고 | 결제 | 용도 |
@@ -110,7 +112,7 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 | AAB와 16KB | 완료 | AGP 8.13.0이다. 검사한 Debug 패키지에서 네이티브 `.so`가 발견되지 않았다. 실제 Release 번들의 네이티브 인벤토리를 다시 검증한다. 라이브러리가 추가되면 CI가 16KB ZIP 정렬 설정과 64비트 ELF `LOAD` 정렬을 검사하며 16KB 시스템에서도 실행한다. [16KB 지원](https://developer.android.com/guide/practices/page-sizes) |
 | 권한 | 완료 | 직접 사용은 인터넷, 네트워크 상태, 진동이다. 병합 Manifest에는 Play Billing, Google 광고 ID와 Android AdServices, SDK의 백그라운드 보조 권한 등이 포함된다. AAB 검사에서 합의된 권한 목록과 실제 Manifest를 대조한다. 사진 선택·공유는 시스템 Sharesheet와 FileProvider를 사용한다. [SDK 데이터 공개](https://developers.google.com/admob/android/privacy/play-data-disclosure) |
 | 광고 배치 | 출시 차단 문제 | Google은 사용자가 계속 조작하는 게임 화면의 광고와 조작 요소에 바로 인접한 배너를 특히 경고한다. DROP은 하단 고정 위치, 32dp 비활성 여백, Android 네이티브 입력 분리를 적용한다. 실제 단위의 수익 광고 활성화 전 작은 화면과 큰 화면에서 양방향 영역 횡단 제스처, 재도전 및 접근성을 검토한다. AdMob 정책 지원을 통해 배치 검토가 필요한지 PM이 결정하고 요구되는 변경은 PM 승인을 받는다. [Google 배너 안내](https://support.google.com/admob/answer/6128877) · [광고 간섭 정책](https://support.google.com/publisherpolicies/answer/11035030) |
-| 개인정보 및 Data safety | PM 설정 필요 | 게시자, 실제 문의 주소와 효력일을 확정한다. Google Ads SDK의 기기·광고 ID, IP에서 추정하는 위치, 광고 상호작용 및 진단 데이터와 Play 구매 처리를 검토한다. SDK 설정, 지역, 광고 파트너와 실제 데이터 흐름에 맞춰 수집·공유·목적을 선언한다. 앱에만 남는 기록·설정과 사용자가 선택한 결과 공유를 구분한다. 내부 트랙만 활성화된 앱은 Data safety 양식 표시 예외가 적용된다. 비공개 트랙으로 넘어가기 전에 양식을 마친다. [User Data](https://support.google.com/googleplay/android-developer/answer/10144311) · [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) · [Google SDK 데이터](https://developers.google.com/admob/android/privacy/play-data-disclosure) |
+| 개인정보 및 Data safety | PM 설정 필요 | 공개 방침을 바탕으로 실제 사용 지역, SDK 설정, 광고 파트너와 데이터 흐름에 맞춰 수집·공유·목적을 선언한다. Android 광고 ID, 대략적 위치, 상호작용, 진단, 구매 정보와 기기에만 남는 기록을 구분한다. 공개 등록 내용은 배포 전 앱과 대조한다. [User Data](https://support.google.com/googleplay/android-developer/answer/10144311) · [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) · [Google SDK 데이터](https://developers.google.com/admob/android/privacy/play-data-disclosure) |
 | 광고 선언, 대상 연령, 등급 | PM 설정 필요 | **Ads → Contains ads**와 **App access**를 실제 앱으로 확인한다. 연령 그룹을 확정하고 IARC 콘텐츠 설문에 실제 콘텐츠·온라인 기능·구매 구조로 답한다. 아동을 포함하는 선택에는 Families 광고 SDK 적격성, 연령 확인 및 아동·미상 사용자에 대한 처리 검토가 필요하다. 코드와 문서만으로 대상 연령 또는 등급을 선언하지 않는다. [App content](https://support.google.com/googleplay/android-developer/answer/9859455) · [대상 연령](https://support.google.com/googleplay/android-developer/answer/9867159) |
 | UMP | 실제 계정 테스트 필요 | AdMob Privacy & messaging에서 적용 지역의 메시지를 구성한다. EEA·영국·스위스, 정책이 요구되는 미국 주 등 실제 대상 지역과 테스트 설정을 확인한다. 수락, 거부, Privacy options에서 재변경, 동의 조회 실패, 비행기 모드의 게임 진행을 관찰한다. [UMP](https://developers.google.com/admob/android/privacy) · [유럽 지역 안내](https://developers.google.com/admob/android/privacy/gdpr) |
 | 비공개 테스트 자격 | PM 설정 필요 | 2023-11-13 이후 만든 신규 개인 개발자 계정은 해당되는 경우 12명 이상이 14일 이상 연속으로 opt-in한 비공개 테스트를 마친 뒤 프로덕션 접근 권한을 신청한다. 대시보드의 적용 요건과 테스트 참여·피드백을 직접 확인한다. [신규 개인 계정 요건](https://support.google.com/googleplay/android-developer/answer/14151465) |
@@ -125,11 +127,18 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 
 ## 공식 웹페이지와 앱 스토어 자료
 
-- 웹 루트는 기존 웹 게임이다. `/app.html`, `/privacy.html`, `/support.html`을 정적 준비했다. PM이 게시자명, 개인정보 연락처, 앱 지원 이메일, 효력일을 확정한다. Console에 넣기 전에 로그인 없이 열리는지, 최종 URL과 HTTP 응답이 정상인지 확인한다. `public/app.html`의 숨겨진 링크는 검증한 Google Play 주소가 생기면 활성화한다.
-- AdMob 웹사이트에는 Play 스토어 개발자 사이트와 동일한 도메인을 등록한다. 승인받은 판매자 레코드로만 `public/app-ads.txt`를 만들고 Cloudflare의 `/app-ads.txt`에서 리디렉션과 HTML 대체 응답을 확인한다. 저장소의 [형식 예시](monetization/app-ads.txt.example)는 게시 자료에서 제외한다. AdMob의 확인 상태를 검토한다. [공식 app-ads.txt 설정](https://support.google.com/admob/answer/9363762)
-- 기록 공유 URL은 `src/share-link.ts`의 `SHARE_URL`에서 바꾼다. 개인정보 URL은 공식 웹사이트에서 따로 구성한다.
+- 공식 URL은 [웹 게임](https://drop.dhkang9503.workers.dev/), [앱 소개](https://drop.dhkang9503.workers.dev/app.html), [개인정보 처리방침](https://drop.dhkang9503.workers.dev/privacy.html), [서비스 이용약관](https://drop.dhkang9503.workers.dev/terms.html), [고객 지원](https://drop.dhkang9503.workers.dev/support.html)이다. 법적 문서는 영어를 기본으로 하고 같은 페이지에 한국어판을 제공한다. 승인된 스토어 주소는 공개 후 `public/app.html`에 추가한다.
+- [app-ads.txt](https://drop.dhkang9503.workers.dev/app-ads.txt)는 등록된 게시자 `pub-9209199149355545`의 Google DIRECT 레코드를 제공한다. PM은 AdMob에서 복사한 스니펫과 줄 전체를 대조하고 Play 스토어 개발자 웹사이트에 이 주소의 호스트를 등록한다. AdMob 도움말은 크롤러가 등록 도메인 또는 첫 번째 하위 도메인을 확인한다고 안내한다. [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat) 기준으로 `workers.dev`가 공개 접미사이므로 `drop.dhkang9503.workers.dev`는 `dhkang9503.workers.dev`의 첫 번째 하위 도메인에 해당한다. 이 해석은 실제 계정 확인과 별개다. 사이트 연결 후 AdMob의 확인 상태와 크롤링 URL을 점검하고, 해당 호스트가 거부되는 경우 소유 도메인 또는 지원되는 공식 호스트를 선택한다. [AdMob 크롤러 규칙](https://support.google.com/admob/answer/9363762)
+- `src/share-link.ts`에서 공유 주소와 Android 설정의 공식 링크를 관리한다. 앱 소개의 이미지는 아래 Android 캡처에서 제작한 경량 웹용 이미지다.
+- PM은 출시 지역별 개인정보·소비자 고지와 유료 판매 조건을 검토한다. 개인 Play 계정은 법적 이름·국가·개발자 이메일이 스토어에 표시될 수 있으며, 수익화 시 Google이 전체 주소를 표시한다고 안내한다. 일부 배포 지역은 주소·전화 또는 거래자 고지가 추가로 필요하다. 해당 지역과 계정 유형을 확인한 뒤 Play Console에서 처리한다. [Play 개발자 표시 정보](https://support.google.com/googleplay/android-developer/answer/13628312?hl=en)
 - 제출 그래픽은 512×512 32비트 PNG 앱 아이콘, 1024×500 24비트 불투명 PNG Feature graphic, 실제 Android 앱의 세로 캡처다. Play Store용 스크린샷은 RGB PNG로 색상 모드만 변환한다. 게임 화면에 홍보 문구, 기기 프레임 또는 합성된 UI를 추가하지 않는다. [Play 그래픽 규격](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en)
 - [전화 스크린샷 6장](play-store/images/phone)은 v0.12.0을 실행한 API 36 에뮬레이터의 1080×1920 캡처다. 홈, 첫 블록 안내, 노을에서의 플레이, 숲에서의 플레이와 가장자리 조준, 결과 화면 순이다. 전환 프레임은 선별에서 제외했다. [Android 원본 캡처](https://github.com/dhkang9503/drop/actions/runs/47329839472/artifacts/15839768767)
+
+### Search Console URL-prefix 인증
+
+1. Search Console의 **속성 추가 → URL 접두어**에 `https://drop.dhkang9503.workers.dev/`를 입력한다. **HTML 파일** 방법을 펼치고 해당 화면에서 발급한 파일을 다운로드한다.
+2. 발급 파일의 이름과 내용을 그대로 유지해 `public/`에 추가하고 main에 반영한다. Cloudflare 배포 후 인증 화면의 파일 URL을 로그인하지 않은 브라우저에서 열어 리디렉션 없는 HTTP 200과 원본 내용을 확인한다. Wrangler는 이름이 일치하는 HTML 파일을 직접 응답하고 게임 서비스 워커는 이 경로를 캐시하지 않는다.
+3. Search Console에서 **확인**을 눌러 소유권을 확인한다. 확인 후에도 해당 파일을 루트에서 계속 제공한다. [Google HTML 파일 인증](https://support.google.com/webmasters/answer/9008080?hl=ko)
 
 ## Play Console 진행 순서
 
