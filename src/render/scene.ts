@@ -4,6 +4,7 @@ import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, distanceFor, fallDist
 import { paintAtmospherics, paintBackground } from './background'
 import { windPalette, windSignal } from './wind'
 import { material, smooth } from './palette'
+import { paintBlock } from './block'
 import { logicalPoint, sceneLayout } from './layout'
 import { SCENERY, SCENERY_BLEND_MS, sceneryAt, sceneryFor, type Scenery } from './scenery'
 
@@ -41,14 +42,15 @@ export class Scene {
     this.ctx = canvas.getContext('2d', { alpha: false })!
   }
 
-  resize(width: number, height: number, playHeight: number, deviceRatio = window.devicePixelRatio) {
+  resize(width: number, height: number, playHeight: number, deviceRatio = window.devicePixelRatio, safeTop = 0) {
     const ratio = Math.min(3, deviceRatio)
     const pixelsWide = Math.round(width * ratio)
     const pixelsHigh = Math.round(height * ratio)
     if (this.canvas.width !== pixelsWide) this.canvas.width = pixelsWide
     if (this.canvas.height !== pixelsHigh) this.canvas.height = pixelsHigh
-    if (this.layout.width !== width || this.layout.height !== height || this.layout.playHeight !== playHeight) {
-      this.layout = sceneLayout(width, height, playHeight)
+    const layout = sceneLayout(width, height, playHeight, safeTop)
+    if (this.layout.width !== width || this.layout.height !== height || this.layout.playHeight !== playHeight || this.layout.top !== layout.top) {
+      this.layout = layout
       this.revision++
     }
     return this.layout
@@ -305,8 +307,6 @@ export class Scene {
     const center = this.x(block.x)
     const bottom = this.y(block.bottom)
     if (bottom - h > HEIGHT + 24 || bottom < -24) return
-    const weight = block.flight?.weight ?? 'normal'
-    const colors = material(block.n, weight)
     if (angle) {
       c.save()
       c.translate(center, bottom - h / 2)
@@ -314,58 +314,7 @@ export class Scene {
     }
     const x = angle ? -w / 2 : center - w / 2
     const y = angle ? -h / 2 : bottom - h
-    c.fillStyle = colors.face
-    c.fillRect(x, y, w, h)
-    if (h >= 5) {
-      c.strokeStyle = '#1d132e9e'
-      c.lineWidth = 1.05
-      c.strokeRect(x, y, w, h)
-    }
-    if (h >= 4) {
-      const bevel = Math.min(h * .3, w * .15)
-      c.fillStyle = colors.lip
-      c.beginPath()
-      c.moveTo(x, y)
-      c.lineTo(x + w, y)
-      c.lineTo(x + w - bevel, y + h * .29)
-      c.lineTo(x, y + h * .29)
-      c.fill()
-      c.fillStyle = colors.dark
-      c.beginPath()
-      c.moveTo(x + w, y)
-      c.lineTo(x + w, y + h)
-      c.lineTo(x + w - bevel, y + h)
-      c.lineTo(x + w - bevel, y + h * .29)
-      c.fill()
-      c.fillStyle = colors.highlight
-      c.fillRect(x, y, w, Math.min(1.2, h * .1))
-      c.fillStyle = colors.dark
-      c.fillRect(x, y + h - Math.min(1.3, h * .12), w, Math.min(1.3, h * .12))
-      if (h >= 7 && w >= 17 && weight !== 'normal') {
-        c.save()
-        c.beginPath()
-        c.rect(x + .7, y + h * .3, w - bevel - 1, h * .63)
-        c.clip()
-        c.lineWidth = Math.min(1.1, this.zoom)
-        c.strokeStyle = colors.highlight
-        c.globalAlpha = weight === 'heavy' ? .37 : .8
-        c.beginPath()
-        for (let dx = -h; dx < w; dx += weight === 'heavy' ? 6 * this.zoom : 19 * this.zoom) {
-          c.moveTo(x + dx, y + h)
-          c.lineTo(x + dx + h * .83, y + h * .29)
-          if (weight === 'light') {
-            c.moveTo(x + dx + 3 * this.zoom, y + h)
-            c.lineTo(x + dx + h * .83 + 3 * this.zoom, y + h * .29)
-          }
-        }
-        c.stroke()
-        if (weight === 'light') {
-          c.fillStyle = colors.highlight
-          c.fillRect(x, y + h * .57, w, Math.max(.55, this.zoom * .65))
-        }
-        c.restore()
-      }
-    }
+    paintBlock(c, block, x, y, this.zoom)
     if (angle) c.restore()
   }
 
@@ -444,7 +393,8 @@ export function responsiveScene(scene: Scene, stage: HTMLElement) {
   const resize = () => {
     const { width, height } = viewport.getBoundingClientRect()
     if (width <= 0 || height <= 0) return
-    const { scale, left, top, coveredBottom } = scene.resize(width, height, playArea.getBoundingClientRect().height)
+    const safeTop = Number.parseFloat(getComputedStyle(stage).scrollPaddingTop) || 0
+    const { scale, left, top, coveredBottom } = scene.resize(width, height, playArea.getBoundingClientRect().height, window.devicePixelRatio, safeTop)
     stage.style.setProperty('--scale', String(scale))
     stage.style.left = `${left}px`
     stage.style.top = `${top}px`

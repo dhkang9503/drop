@@ -4,6 +4,7 @@ import { TouchGame } from './touch'
 test('a production offline reload keeps the calendar and starts a fresh game', async ({ page, context }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: undefined }))
   const response = await page.goto('/')
   expect(response?.status()).toBe(200)
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
@@ -19,7 +20,14 @@ test('a production offline reload keeps the calendar and starts a fresh game', a
   await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
   await touch.score(0)
   await touch.place(1, 180)
-  await page.getByRole('button', { name: '일시정지' }).tap()
+  await touch.aim(2, 285)
+  await touch.tap()
+  await expect(page.locator('#result-score')).toHaveText('1')
+  await page.getByRole('button', { name: '공유', exact: true }).tap()
+  const share = page.getByRole('dialog', { name: '결과 공유' })
+  const [png] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'PNG 이미지 저장' }).tap()])
+  expect(png.suggestedFilename()).toBe('DROP-1-blocks.png')
+  await share.getByRole('button', { name: '닫기', exact: true }).tap()
   await page.getByRole('button', { name: '홈으로' }).tap()
   await page.getByRole('button', { name: '기록', exact: true }).tap()
   await expect(page.locator('#all-best')).toHaveText('2')

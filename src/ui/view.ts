@@ -4,10 +4,11 @@ import { APP_VERSION, BUILD_ID } from '../build'
 import { clamp } from '../engine/rules'
 import { sceneryFor } from '../render/scenery'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
+import { SHARE_URL } from '../share-link'
 import type { Preferences } from '../storage/preferences'
 
 export type Action = 'play' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' |
-  'share' | 'records' | 'windTutorial' | 'music' | 'motion'
+  'share' | 'closeShare' | 'saveImage' | 'copyLink' | 'records' | 'windTutorial' | 'music' | 'motion'
 export type Volume = 'musicVolume' | 'effectsVolume'
 
 const button = (action: Action, style: string, label: string, id = '') =>
@@ -30,18 +31,20 @@ export class View {
   private readonly result: HTMLElement
   private readonly paused: HTMLElement
   private readonly settings: HTMLElement
+  private readonly shareDialog: HTMLElement
+  private readonly shareButton: HTMLButtonElement
   private readonly timer: HTMLElement
   private readonly bonus: HTMLElement
   private readonly feedback: HTMLElement
   private readonly grade: HTMLElement
   private readonly combo: HTMLElement
   private open = false
+  private shareOpen = false
   private signature = ''
   private timerFraction = -1
   private timerExtra = -1
   private timerSeconds = -1
   private timerMax = -1
-  private shareTimer?: ReturnType<typeof setTimeout>
   private overlay?: HTMLElement
   private settingsFocus?: HTMLElement
 
@@ -84,9 +87,18 @@ export class View {
                 <div><dt>PERFECT</dt><dd id="result-perfect">0</dd></div>
                 <div><dt>최대 연속</dt><dd id="result-streak">0</dd></div>
               </dl>
-              <span class="share-status" role="status" id="share-status" hidden></span>
               ${button('restart', 'primary', '다시 플레이', 'result-restart')}
-              <div class="result-links">${button('share', 'secondary', '공유')}${button('home', 'secondary', '홈으로')}</div>
+              <div class="result-links">${button('share', 'secondary', '공유', 'result-share')}${button('home', 'secondary', '홈으로')}</div>
+            </div>
+          </section>
+          <section class="modal" id="share-options" role="dialog" aria-modal="true" aria-labelledby="share-title" hidden>
+            <div class="card share-card">
+              <h2 id="share-title">결과 공유</h2>
+              ${button('saveImage', 'primary', 'PNG 이미지 저장', 'save-image')}
+              <input id="share-link" class="share-link" type="text" aria-label="게임 주소" readonly>
+              ${button('copyLink', 'secondary', '링크 복사')}
+              <p id="share-status" class="share-status" role="status"></p>
+              ${button('closeShare', 'utility', '닫기')}
             </div>
           </section>
           <section class="modal" id="paused" role="dialog" aria-modal="true" aria-labelledby="paused-title" hidden>
@@ -121,6 +133,9 @@ export class View {
     this.result = this.get('result')
     this.paused = this.get('paused')
     this.settings = this.get('settings')
+    this.shareDialog = this.get('share-options')
+    this.shareButton = this.get<HTMLButtonElement>('result-share')
+    this.get<HTMLInputElement>('share-link').value = SHARE_URL
     this.timer = this.get('aim-timer')
     this.bonus = this.get('timer-bonus')
     this.feedback = this.get('feedback')
@@ -163,9 +178,12 @@ export class View {
     root.addEventListener('keydown', event => {
       const overlay = this.overlay
       if (!overlay || overlay.inert) return
-      if (event.key === 'Escape') { event.preventDefault(); handle(this.open ? 'close' : 'resume') }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        handle(this.shareOpen ? 'closeShare' : this.open ? 'close' : 'resume')
+      }
       if (event.key === 'Tab') {
-        const controls = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled), input')]
+        const controls = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled):not([hidden]), input:not([hidden])')]
         const edge = event.shiftKey ? controls[0] : controls.at(-1)
         if (document.activeElement === edge) {
           event.preventDefault()
@@ -185,16 +203,32 @@ export class View {
     if (!open) requestAnimationFrame(() => this.settingsFocus?.focus({ preventScroll: true }))
   }
 
-  toast(message: string) {
-    const status = this.get('share-status')
-    status.textContent = message
-    status.hidden = false
-    clearTimeout(this.shareTimer)
-    this.shareTimer = setTimeout(() => { status.hidden = true }, 2400)
+  get shareReady() { return !this.shareButton.disabled }
+  get sharingResult() { return this.shareOpen && !this.result.hidden }
+
+  setShareReady(ready: boolean) { this.shareButton.disabled = !ready }
+
+  configureShare(open: boolean, hasFile = false) {
+    if (this.shareOpen === open) return
+    this.shareOpen = open
+    if (open) {
+      this.get('save-image').hidden = !hasFile
+      this.shareStatus(hasFile ? '' : '이미지를 만들 수 없어요. 링크를 복사할 수 있어요.')
+    } else requestAnimationFrame(() => {
+      if (!this.result.hidden) this.shareButton.focus({ preventScroll: true })
+    })
   }
 
-  update(game: Game, best: number, preferences: Preferences, reducedMotion: boolean, modalOpen = false) {
-    const signature = [game.phase, game.score, game.session.seed, best, modalOpen, this.open, reducedMotion,
+  shareStatus(message: string) { this.text('share-status', message) }
+
+  selectShareLink() {
+    const link = this.get<HTMLInputElement>('share-link')
+    link.focus({ preventScroll: true })
+    link.select()
+  }
+
+  update(game: Game, best: number, preferences: Preferences, reducedMotion: boolean, modalOpen = false, newBest = false) {
+    const signature = [game.phase, game.score, game.session.seed, best, modalOpen, this.open, this.shareOpen, newBest, reducedMotion,
       preferences.sound, preferences.music, preferences.vibration, preferences.windTutorial, preferences.musicVolume, preferences.effectsVolume].join(',')
     if (this.signature !== signature) {
       this.signature = signature
@@ -203,7 +237,7 @@ export class View {
       this.hud.hidden = !this.home.hidden || !this.result.hidden
       this.viewport.dataset.screen = game.phase === 'HOME' ? 'home' : game.phase === 'RESULT' ? 'result' : 'game'
       this.paused.hidden = game.phase !== 'PAUSED'
-      if (this.result.hidden) this.get('share-status').hidden = true
+      this.shareDialog.hidden = !this.sharingResult
       this.stage.dataset.motion = reducedMotion ? 'reduce' : 'full'
       this.text('hud-best', String(best))
       const scenery = sceneryFor(game.score, game.progressionBand, game.isEndless)
@@ -211,17 +245,17 @@ export class View {
       this.text('score', String(game.score))
       if (!this.result.hidden) {
         this.text('result-score', String(game.score))
-        this.text('result-label', game.score > (game.session.best ?? 0) ? '새 최고 기록' : '완성된 탑')
+        this.text('result-label', newBest ? '새 최고 기록' : '완성된 탑')
         this.text('result-zone', scenery.label)
         this.text('result-perfect', String(game.perfect))
         this.text('result-streak', String(game.maxStreak))
       }
-      const dialog = this.open ? this.settings : game.phase === 'PAUSED' ? this.paused : undefined
+      const dialog = this.open ? this.settings : !this.shareDialog.hidden ? this.shareDialog : game.phase === 'PAUSED' ? this.paused : undefined
       this.home.inert = this.result.inert = this.hud.inert = Boolean(dialog) || modalOpen
       this.settings.inert = modalOpen
       if (this.overlay !== dialog) {
         this.overlay = dialog
-        if (!modalOpen) dialog?.querySelector('button')?.focus({ preventScroll: true })
+        if (!modalOpen) dialog?.querySelector<HTMLElement>('button:not([hidden])')?.focus({ preventScroll: true })
       }
       if (this.open) {
         for (const [id, value] of [['music', preferences.music], ['sound', preferences.sound], ['windTutorial', preferences.windTutorial],

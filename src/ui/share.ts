@@ -1,34 +1,36 @@
-import { HEIGHT, WIDTH } from '../engine/rules'
+import { SHARE_URL } from '../share-link'
 
-export async function resultImage(scene: HTMLCanvasElement, region: { x: number; y: number; width: number; height: number }, score: number, scenery: string) {
-  const image = document.createElement('canvas')
-  image.width = WIDTH * 3
-  image.height = HEIGHT * 3
-  const context = image.getContext('2d')!
-  context.scale(3, 3)
-  context.drawImage(scene, region.x, region.y, region.width, region.height, 0, 0, WIDTH, HEIGHT)
-  const shading = context.createLinearGradient(0, 0, 0, 120)
-  shading.addColorStop(0, '#241d36e6')
-  shading.addColorStop(1, '#241d3600')
-  context.fillStyle = shading
-  context.fillRect(0, 0, WIDTH, 120)
-  context.textAlign = 'center'
-  context.fillStyle = '#ffefd9'
-  context.font = '800 18px system-ui, sans-serif'
-  context.fillText('DROP', WIDTH / 2, 34)
-  context.font = '900 40px system-ui, sans-serif'
-  context.fillText(String(score), WIDTH / 2, 77)
-  context.font = '700 11px system-ui, sans-serif'
-  context.fillText(scenery, WIDTH / 2, 99)
-  const blob = await new Promise<Blob | null>(resolve => image.toBlob(resolve, 'image/png'))
-  return blob ? new File([blob], `DROP-${score}-blocks.png`, { type: 'image/png' }) : undefined
+export async function shareResult(file: File, score: number, scenery: string) {
+  try {
+    if (!navigator.share || !navigator.canShare?.({ files: [file] })) return 'fallback'
+    await navigator.share({ title: 'DROP', text: `${score} BLOCKS · ${scenery}`, url: SHARE_URL, files: [file] })
+    return 'shared'
+  } catch (error) {
+    return error instanceof Error && error.name === 'AbortError' ? 'cancelled' : 'fallback'
+  }
 }
 
+const downloads = new WeakMap<File, string>()
+
 export function downloadResult(file: File) {
+  if (downloads.has(file)) return
   const url = URL.createObjectURL(file)
+  downloads.set(file, url)
   const link = document.createElement('a')
   link.href = url
   link.download = file.name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 3000)
+  document.body.append(link)
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    setTimeout(() => {
+      URL.revokeObjectURL(url)
+      downloads.delete(file)
+    }, 3000)
+  }
+}
+
+export async function copyShareLink() {
+  await navigator.clipboard.writeText(SHARE_URL)
 }
