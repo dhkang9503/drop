@@ -1,6 +1,6 @@
 type Point = { x: number; y: number }
 type Gesture = { start: Point; since: number; lastX: number; mode: 'pending' | 'horizontal' | 'vertical' }
-type Controls = { sync?: (at: number) => void; touch?: () => void; canAim: () => boolean; move: (dx: number) => void; drop: () => void; scale: () => number }
+type Controls = { sync?: (at: number) => void; touch?: () => void; canAim: () => boolean; move: (dx: number) => void; drop: () => void; point: (x: number, y: number) => Point }
 const THRESHOLD = 8
 const TAP_MS = 250
 
@@ -25,8 +25,7 @@ export class PointerInput {
   }
 
   private point(event: PointerEvent): Point {
-    const scale = this.controls.scale()
-    return { x: event.clientX / scale, y: event.clientY / scale }
+    return this.controls.point(event.clientX, event.clientY)
   }
 
   private down = (event: PointerEvent) => {

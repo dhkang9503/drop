@@ -37,7 +37,7 @@ export class TouchGame {
   }
 
   private async stagePoints() {
-    const box = await this.page.locator('canvas.scene').evaluate(canvas => canvas.getBoundingClientRect().toJSON() as DOMRect)
+    const box = (await this.page.locator('.stage').boundingBox())!
     return (x: number, y: number): Point => ({
       x: box.x + x * box.width / WIDTH,
       y: box.y + y * box.height / HEIGHT,
@@ -67,10 +67,18 @@ export class TouchGame {
   private async sampleAt(n: number, y: number, weight?: Weight) {
     const color = material(n, weight).face.match(/\d+/g)!.map(Number)
     return this.page.locator('canvas.scene').evaluate((canvas: HTMLCanvasElement, { y, color, width, height }) => {
-      const pixels = canvas.getContext('2d')!.getImageData(0, Math.floor(y * canvas.height / height), canvas.width, 1).data
+      const viewport = canvas.getBoundingClientRect()
+      const stage = document.querySelector('.stage')!.getBoundingClientRect()
+      const ratioX = canvas.width / viewport.width
+      const ratioY = canvas.height / viewport.height
+      const left = (stage.left - viewport.left) * ratioX
+      const origin = Math.round(left)
+      const length = Math.round(stage.width * ratioX)
+      const row = Math.floor((stage.top - viewport.top + y * stage.height / height) * ratioY)
+      const pixels = canvas.getContext('2d')!.getImageData(origin, row, length, 1).data
       let start = -1
       let last = -1
-      for (let x = 0; x < canvas.width; x++) {
+      for (let x = 0; x < length; x++) {
         const i = x * 4
         if (Math.abs(pixels[i] - color[0]) + Math.abs(pixels[i + 1] - color[1]) + Math.abs(pixels[i + 2] - color[2]) <= 2) {
           if (start < 0) start = x
@@ -78,7 +86,8 @@ export class TouchGame {
         }
       }
       if (last - start < 3) return null
-      return { center: (start + last + 1) * width / canvas.width / 2, span: (last - start + 1) * width / canvas.width }
+      const pixelScale = width / (stage.width * ratioX)
+      return { center: (origin - left + (start + last + 1) / 2) * pixelScale, span: (last - start + 1) * pixelScale }
     }, { y, color, width: WIDTH, height: HEIGHT })
   }
 

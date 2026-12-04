@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { compensatedAim } from '../../src/bots/bots'
 import { Game } from '../../src/engine/game'
 import { ENDLESS_RULES, WORLD_LABELS } from '../../src/engine/rules'
+import { material } from '../../src/render/palette'
 import { seedPlay } from './seed'
 import { TouchGame } from './touch'
 
@@ -16,44 +17,81 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
     }).map(element => element.getAttribute('aria-label') ?? element.textContent?.trim())
   })
   expect(clipped).toEqual([])
-  if (info.project.name === 'pixel-chromium' && (name === 'banner-game' || name === 'banner-result')) {
+  if (info.project.name === 's25-ultra-chromium' && (name === 'banner-game' || name === 'banner-result')) {
     await page.screenshot({ path: info.outputPath(`${name}.png`), scale: 'css' })
   }
 }
 
-test('reserves a 320×50 banner and keeps captured gestures on the game', async ({ page }, info) => {
+test('fills the viewport without shrinking the playfield for the isolated banner', async ({ page }, info) => {
   await seedPlay(page)
   await page.goto('/')
   const banner = page.locator('.test-banner')
   const stage = page.locator('.stage')
+  const canvas = page.locator('.scene')
+  const playArea = page.locator('.play-area')
   const small = info.project.name === 'se-webkit'
   await expect(banner).toBeHidden()
+  const initialStage = (await stage.boundingBox())!
+  const fullCanvas = (await canvas.boundingBox())!
+  expect(fullCanvas).toEqual({ x: 0, y: 0, ...page.viewportSize()! })
   await page.getByRole('button', { name: '설정' }).tap()
   await expect(banner).toBeHidden()
   await page.getByRole('button', { name: '닫기', exact: true }).tap()
   await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
   const touch = await TouchGame.attach(page)
+  const game = (await stage.boundingBox())!
+  expect(await canvas.boundingBox()).toEqual(fullCanvas)
+  expect(game.width).toBeCloseTo(initialStage.width, 2)
+  expect(game.height).toBeCloseTo(initialStage.height, 2)
+  expect(game.width / game.height).toBeCloseTo(360 / 640, 4)
+  if (info.project.name === 's25-ultra-chromium') expect(game.width).toBeCloseTo(fullCanvas.width, 1)
+  await expect.poll(() => touch.aimX(1)).not.toBeNull()
+  const faceRatio = await canvas.evaluate((surface: HTMLCanvasElement, rgb) => {
+    const field = document.querySelector('.stage')!.getBoundingClientRect()
+    const horizontal = surface.width / surface.clientWidth
+    const vertical = surface.height / surface.clientHeight
+    const x = Math.round((field.x + field.width / 2) * horizontal)
+    const y = Math.round((field.y + 207 * field.height / 640) * vertical)
+    const c = surface.getContext('2d')!
+    const count = (data: Uint8ClampedArray) => {
+      let pixels = 0
+      for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - rgb[0]) + Math.abs(data[i + 1] - rgb[1]) + Math.abs(data[i + 2] - rgb[2]) <= 2) pixels++
+      return pixels
+    }
+    return (count(c.getImageData(0, y, surface.width, 1).data) / horizontal) /
+      (count(c.getImageData(x, 0, 1, surface.height).data) / vertical)
+  }, material(1).face.match(/\d+/g)!.map(Number))
+  const expectedFaceRatio = (144 - 26 * .3) / (26 * .71 - 1.3)
+  expect(Math.abs(faceRatio / expectedFaceRatio - 1)).toBeLessThan(.06)
   if (small) await expect(banner).toBeHidden()
   else {
     await expect(banner).toBeVisible()
     const box = (await banner.boundingBox())!
-    const game = (await stage.boundingBox())!
+    const area = (await playArea.boundingBox())!
     expect([box.width, box.height]).toEqual([320, 50])
-    expect(box.y - game.y - game.height).toBeGreaterThanOrEqual(11.99)
+    expect(box.y - area.y - area.height).toBeGreaterThanOrEqual(11.99)
+    expect(await canvas.evaluate((surface: HTMLCanvasElement) => {
+      const c = surface.getContext('2d')!
+      const a = c.getImageData(1, surface.height - 2, 1, 1).data
+      const b = c.getImageData(surface.width - 2, surface.height - 2, 1, 1).data
+      return a.slice(0, 3).some(Boolean) && b.slice(0, 3).some(Boolean)
+    })).toBe(true)
     await screenshot(page, info, 'banner-game')
     const point = { x: box.x + 95, y: box.y + 9 }
     await page.touchscreen.tap(point.x, point.y)
     await touch.event('touchStart', [point])
     await touch.event('touchMove', [{ x: point.x + 80, y: point.y }])
     await touch.event('touchEnd')
+    await page.touchscreen.tap(4, point.y)
     expect(await touch.aimX(1)).toBeCloseTo(180, 0)
-    const origin = { x: game.x + game.width * .2, y: game.y + game.height - 10 }
-    const end = { x: origin.x + 140, y: box.y + 6 }
+    const origin = { x: game.x + game.width * .2, y: Math.min(game.y + game.height, area.y + area.height) - 10 }
+    const end = { x: origin.x + 84, y: box.y + 6 }
     await touch.event('touchStart', [origin])
     await touch.event('touchMove', [{ x: origin.x + 35, y: origin.y }])
     await touch.event('touchMove', [end])
     await touch.event('touchEnd')
-    await expect.poll(() => touch.aimX(1)).toBeGreaterThan(250)
+    const expected = 180 + (end.x - origin.x) * 360 / game.width
+    await expect.poll(async () => Math.abs((await touch.aimX(1) ?? Infinity) - expected)).toBeLessThan(2)
     await touch.score(0)
     expect(page.url()).toBe(new URL('/', String(info.project.use.baseURL)).href)
   }
@@ -61,10 +99,28 @@ test('reserves a 320×50 banner and keeps captured gestures on the game', async 
   await touch.aim(2, 285)
   await touch.tap()
   await expect(page.locator('#result-score')).toHaveText('1')
+  expect(await canvas.boundingBox()).toEqual(fullCanvas)
+  expect((await stage.boundingBox())!.width).toBeCloseTo(game.width, 2)
   if (small) await expect(banner).toBeHidden()
   else {
     await expect(banner).toBeVisible()
+    const controls = (await page.locator('.result-actions').boundingBox())!
+    const area = (await playArea.boundingBox())!
+    expect(controls.y + controls.height).toBeLessThan(area.y + area.height)
     await screenshot(page, info, 'banner-result')
+    if (info.project.name === 's25-ultra-chromium') {
+      await page.setViewportSize({ width: 412, height: 893 })
+      await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, width: 412, height: 893 })
+      expect((await stage.boundingBox())!.width).toBeCloseTo(game.width, 2)
+      await page.getByRole('button', { name: '다시 플레이' }).tap()
+      await expect(page.locator('#aim-arrows i').first()).toBeVisible()
+      await expect(page.locator('#aim-timer')).not.toHaveAttribute('data-band', 'ready')
+      await touch.swipe(40)
+      await expect.poll(async () => Math.abs((await touch.aimX(1) ?? Infinity) - 220)).toBeLessThan(2)
+      await touch.tap()
+      await touch.score(1)
+      await page.getByRole('button', { name: '일시정지' }).tap()
+    }
   }
   await page.getByRole('button', { name: '홈으로' }).tap()
   await expect(banner).toBeHidden()
@@ -257,6 +313,7 @@ function auditTransition(page: Page) {
       .map(selector => document.querySelector<HTMLElement>(selector)!)
     const overlap = new Set<string>()
     const colors = new Set<string>()
+    const sky = document.querySelector<HTMLCanvasElement>('.scene')!.getContext('2d')!
     let start: number | undefined
     let firstFraction = -1
     let framesWithFeedback = 0
@@ -266,8 +323,7 @@ function auditTransition(page: Page) {
         const rects = nodes.map(node => node.getBoundingClientRect())
         if (rects.every(r => r.width)) framesWithFeedback++
         if (firstFraction < 0 && rects[1].width) firstFraction = parseFloat(nodes[1].style.getPropertyValue('--timer-spent'))
-        const sky = document.querySelector<HTMLElement>('.viewport')!.style.getPropertyValue('--sky-edge')
-        if (sky.startsWith('color-mix')) colors.add(sky)
+        colors.add(sky.getImageData(7, 7, 1, 1).data.join(','))
         rects.forEach((a, i) => rects.slice(i + 1).forEach((b, j) => {
           if (a.width && b.width && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
             overlap.add(`${nodes[i].id || nodes[i].className}/${nodes[i + j + 1].id || nodes[i + j + 1].className}`)

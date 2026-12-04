@@ -1,12 +1,12 @@
 import { HEIGHT, WIDTH, WORLD_LABELS } from '../engine/rules'
 
-export async function resultImage(scene: HTMLCanvasElement, score: number, world: number) {
+export async function resultImage(scene: HTMLCanvasElement, region: { x: number; y: number; width: number; height: number }, score: number, world: number) {
   const image = document.createElement('canvas')
   image.width = WIDTH * 3
   image.height = HEIGHT * 3
   const context = image.getContext('2d')!
   context.scale(3, 3)
-  context.drawImage(scene, 0, 0, WIDTH, HEIGHT)
+  context.drawImage(scene, region.x, region.y, region.width, region.height, 0, 0, WIDTH, HEIGHT)
   const shading = context.createLinearGradient(0, 0, 0, 120)
   shading.addColorStop(0, '#241d36e6')
   shading.addColorStop(1, '#241d3600')

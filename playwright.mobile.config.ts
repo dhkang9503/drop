@@ -14,6 +14,6 @@ export default defineConfig({
     { name: 'iphone-webkit', use: { ...devices['iPhone 15'], ...webkit } },
     { name: 'pixel-chromium', use: devices['Pixel 7'] },
     { name: 'galaxy-chromium', use: devices['Galaxy S24'] },
-    { name: 'tall-chromium', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 940 } } },
+    { name: 's25-ultra-chromium', use: { ...devices['Galaxy S24'], screen: { width: 412, height: 893 }, viewport: { width: 412, height: 770 } } },
   ],
 })

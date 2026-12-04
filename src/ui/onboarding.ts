@@ -6,7 +6,6 @@ export class Onboarding {
   private readonly arrows: HTMLElement
   private readonly finger: HTMLElement
   private readonly message: HTMLElement
-  private teaching = false
   private movedAt?: number
   private windBlock?: number
 
@@ -26,8 +25,7 @@ export class Onboarding {
     hud.append(this.arrows, this.finger, this.message)
   }
 
-  start(teaching: boolean) {
-    this.teaching = teaching
+  start() {
     this.movedAt = undefined
     this.windBlock = undefined
   }
@@ -40,7 +38,7 @@ export class Onboarding {
       this.windBlock = block.n
       consumeWindTutorial()
     }
-    const gesture = this.teaching && block?.n === 1
+    const gesture = block?.n === 1
     const moved = this.movedAt !== undefined
     const leaving = gesture && this.movedAt !== undefined && game.time - this.movedAt < 160
     const announceWind = Boolean(block?.flight?.wind && this.windBlock === block.n && game.phaseTime < 1750)
@@ -48,7 +46,6 @@ export class Onboarding {
     this.arrows.toggleAttribute('data-leaving', leaving)
     this.finger.toggleAttribute('hidden', !(gesture && moved))
     const message = gesture ? moved ? '탭해서 떨어뜨리세요' : '밀어서 움직이세요'
-      : this.teaching && block?.n === 2 && game.phaseTime < 2250 ? '시간이 다 되면 자동으로 떨어져요'
       : announceWind ? '낙하 중 바람 방향으로 밀려요' : ''
     this.message.toggleAttribute('hidden', !message)
     if (this.message.textContent !== message) this.message.textContent = message

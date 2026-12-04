@@ -2,11 +2,11 @@ import { DEFAULT_EFFECTS_VOLUME, DEFAULT_MUSIC_VOLUME, type Settings } from '../
 import { object, PREFERENCES_KEY, read } from './records'
 
 type Driver = Pick<Storage, 'getItem' | 'setItem'>
-export type Preferences = Settings & { music: boolean; reducedMotion?: boolean; language?: string; tutorial: boolean; windTutorial: boolean }
+export type Preferences = Settings & { music: boolean; reducedMotion?: boolean; language?: string; firstPlay: boolean; windTutorial: boolean }
 
 export class PreferenceStore {
   readonly values: Preferences = { sound: true, vibration: true, music: true, musicVolume: DEFAULT_MUSIC_VOLUME,
-    effectsVolume: DEFAULT_EFFECTS_VOLUME, tutorial: true, windTutorial: true }
+    effectsVolume: DEFAULT_EFFECTS_VOLUME, firstPlay: true, windTutorial: true }
 
   constructor(private readonly driver?: Driver) {
     const current = read(driver, PREFERENCES_KEY)
@@ -27,9 +27,9 @@ export class PreferenceStore {
     if (typeof music === 'boolean') this.values.music = music
     const motion = current?.reducedMotion ?? journey?.reducedMotion
     if (typeof motion === 'boolean') this.values.reducedMotion = motion
-    const tutorial = current?.tutorial ?? profile?.tutorial
-    if (typeof tutorial === 'boolean') this.values.tutorial = tutorial
-    else if (typeof profile?.plays === 'number') this.values.tutorial = profile.plays === 0
+    const firstPlay = current?.firstPlay ?? current?.tutorial ?? profile?.tutorial
+    if (typeof firstPlay === 'boolean') this.values.firstPlay = firstPlay
+    else if (typeof profile?.plays === 'number') this.values.firstPlay = profile.plays === 0
     if (typeof current?.windTutorial === 'boolean') this.values.windTutorial = current.windTutorial
     const language = audio?.language ?? profile?.language ?? journey?.language
     if (typeof language === 'string') this.values.language = language
