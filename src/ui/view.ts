@@ -17,7 +17,7 @@ const button = (action: Action, style: string, label: string, id = '') =>
 const icon = (action: Action, label: string, mark: string, extra = '') =>
   `<button type="button" class="icon ${extra}" data-action="${action}" aria-label="${label}"><span class="${mark}" aria-hidden="true"></span></button>`
 const toggleRow = (action: Action, label: string) =>
-  button(action, 'secondary toggle-row', `<span>${label}</span><span></span>`, action)
+  button(action, 'secondary toggle-row', `<span>${label}</span><span aria-hidden="true"></span>`, action)
 const slider = (kind: Volume, label: string) => `<label class="volume-row">
   <span>${label}</span><output id="${kind}-value"></output>
   <input id="${kind}" data-volume="${kind}" type="range" min="0" max="100" aria-label="${label}">
