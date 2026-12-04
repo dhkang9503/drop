@@ -7,9 +7,11 @@ import { sceneryFor } from '../render/scenery'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
 import { SHARE_URL } from '../share-link'
 import type { Preferences } from '../storage/preferences'
+import type { MonetizationState } from '../platform/monetization'
 
 export type Action = 'play' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' |
-  'share' | 'closeShare' | 'saveImage' | 'copyLink' | 'records' | 'windTutorial' | 'music' | 'motion'
+  'share' | 'closeShare' | 'saveImage' | 'copyLink' | 'records' | 'windTutorial' | 'music' | 'motion' |
+  'buyAds' | 'restoreAds' | 'adPrivacy'
 export type Volume = 'musicVolume' | 'effectsVolume'
 
 const button = (action: Action, style: string, label: string, id = '') =>
@@ -113,12 +115,27 @@ export class View {
           <section class="modal" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
             <div class="card settings-card">
               <h2 id="settings-title">${m.settings}</h2>
-              ${toggleRow('music', m.music)}
-              ${slider('musicVolume', m.musicVolume)}
-              ${toggleRow('sound', m.sound)}
-              ${slider('effectsVolume', m.effectsVolume)}
-              <div class="settings-toggles">${toggleRow('motion', m.reduceMotion)}${toggleRow('vibration', m.vibration)}</div>
-              ${toggleRow('windTutorial', m.windTutorial)}
+              <div class="settings-body">
+                ${toggleRow('music', m.music)}
+                ${slider('musicVolume', m.musicVolume)}
+                ${toggleRow('sound', m.sound)}
+                ${slider('effectsVolume', m.effectsVolume)}
+                <div class="settings-toggles">${toggleRow('motion', m.reduceMotion)}${toggleRow('vibration', m.vibration)}</div>
+                ${toggleRow('windTutorial', m.windTutorial)}
+                <section id="monetization" class="settings-purchase" aria-label="Remove Ads" hidden>
+                  <h3>Remove Ads</h3>
+                  <p>Enjoy DROP without ads. Forever.</p>
+                  <div class="settings-toggles">
+                    ${button('buyAds', 'secondary', 'Unavailable', 'buy-ads')}
+                    ${button('restoreAds', 'utility', 'Restore Purchases', 'restore-ads')}
+                  </div>
+                  <p id="purchase-status" role="status"></p>
+                  <div class="settings-privacy">
+                    ${button('adPrivacy', 'utility', 'Privacy options', 'ad-privacy')}
+                    <a href="${SHARE_URL}privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+                  </div>
+                </section>
+              </div>
               ${button('close', 'utility', m.close)}
               <footer class="build-info" aria-label="${m.buildInfo}"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
             </div>
@@ -193,6 +210,17 @@ export class View {
         }
       }
     })
+  }
+
+  monetization(state: MonetizationState) {
+    this.get('monetization').hidden = false
+    this.viewport.toggleAttribute('data-native-ad-loaded', Boolean(state.bannerLoaded))
+    const buy = this.get<HTMLButtonElement>('buy-ads')
+    buy.textContent = state.adFree ? 'Purchased' : state.pending ? 'Payment pending' : state.price ?? 'Unavailable'
+    buy.disabled = state.adFree || state.pending || state.busy || !state.price
+    this.get<HTMLButtonElement>('restore-ads').disabled = state.busy
+    this.get('ad-privacy').hidden = !state.privacyRequired
+    this.text('purchase-status', state.mock ? ['Test mode', state.message].filter(Boolean).join(' · ') : state.message)
   }
 
   get configuring() { return this.open }

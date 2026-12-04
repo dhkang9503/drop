@@ -228,11 +228,11 @@ try {
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
-  const banner = page.getByRole('complementary', { name: 'Test ad' })
+  const banner = page.locator('.native-ad-space')
   await expect(banner).toBeVisible()
   const layout = await page.evaluate(() => {
     const area = document.querySelector('.play-area')!.getBoundingClientRect()
-    const slot = document.querySelector('.banner-slot')!.getBoundingClientRect()
+    const slot = document.querySelector('.native-ad-space')!.getBoundingClientRect()
     return { playBottom: area.bottom, bannerTop: slot.top }
   })
   expect(layout.playBottom).toBeCloseTo(layout.bannerTop, 0)

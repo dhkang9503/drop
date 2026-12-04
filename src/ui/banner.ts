@@ -15,3 +15,11 @@ export function mountTestBanner(viewport: HTMLElement) {
   const enabled = import.meta.env.VITE_DROP_TEST_BANNER !== 'false'
   return (playing: boolean) => viewport.toggleAttribute('data-test-banner', enabled && playing)
 }
+
+export function mountNativeAdSpace(viewport: HTMLElement) {
+  const slot = document.createElement('div')
+  slot.className = 'native-ad-space'
+  slot.setAttribute('aria-hidden', 'true')
+  viewport.append(slot)
+  return (reserved: boolean) => viewport.toggleAttribute('data-native-banner', reserved)
+}

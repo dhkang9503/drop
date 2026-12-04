@@ -9,6 +9,10 @@ on:
       previous_run_id:
         description: Earlier fixed-signing run ID to verify a data-preserving update
         type: string
+      verify_test_banner:
+        description: Exercise the official AdMob test creative online
+        type: boolean
+        default: false
   push:
     paths:
       - 'android/**'
@@ -85,7 +89,7 @@ jobs:
             exit 1
           fi
           ./gradlew --version
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon :app:testDebugUnitTest assembleDebug
       - name: Verify package and prepare artifact
         id: package
         env:
@@ -115,7 +119,9 @@ jobs:
           grep -F "targetSdkVersion:'36'" work/android-apk/package.txt
           unzip -p "$apk" assets/public/index.html | grep -F 'lang="en"'
           unzip -Z1 "$apk" > work/android-apk/entries.txt
-          if grep -Eq 'assets/public/sw\.js$|android\.permission\.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_[A-Z_]*LOCATION|READ_CONTACTS)' work/android-apk/{entries,package}.txt; then
+          grep -F 'android.permission.INTERNET' work/android-apk/package.txt
+          grep -F 'com.android.vending.BILLING' work/android-apk/package.txt
+          if grep -Eq 'assets/public/sw\.js$|android\.permission\.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_[A-Z_]*LOCATION|READ_CONTACTS)' work/android-apk/{entries,package}.txt; then
             exit 1
           fi
           rm work/android-apk/entries.txt
@@ -166,8 +172,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: bash scripts/android/ci-sdk.sh 'platform-tools' 'build-tools;35.0.0' 'emulator' 'system-images;android-36;aosp_atd;x86_64'
+      - name: Install Android SDK and emulator
+        env:
+          ANDROID_IMAGE: ${{ inputs.verify_test_banner && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
+        run: bash scripts/android/ci-sdk.sh 'platform-tools' 'build-tools;35.0.0' 'emulator' "$ANDROID_IMAGE"
       - name: Start Android 16 emulator
+        env:
+          ANDROID_IMAGE: ${{ inputs.verify_test_banner && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
         run: |
           set -euo pipefail
           mkdir -p work/android-smoke
@@ -177,7 +188,7 @@ jobs:
           export ANDROID_I_WANT_MY_TCG=yes
           export ANDROID_AVD_HOME="$RUNNER_TEMP/drop-avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --name drop-ci --package 'system-images;android-36;aosp_atd;x86_64' --force
+          echo no | avdmanager create avd --name drop-ci --package "$ANDROID_IMAGE" --force
           test -f "$ANDROID_AVD_HOME/drop-ci.ini"
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd drop-ci -accel "$acceleration" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > work/android-smoke/emulator.log 2>&1 &
@@ -204,6 +215,9 @@ jobs:
             (cd work/previous-android-apk && sha256sum -c SHA256SUMS)
           fi
           npx tsx scripts/android/smoke.ts "${candidate[0]}" work/android-smoke "${baseline[@]}"
+      - name: Verify the Google test banner and native Mock Billing
+        if: inputs.verify_test_banner
+        run: npx tsx scripts/android/monetization-smoke.ts work/android-apk/*.apk work/android-smoke
       - name: Collect Android log
         if: always()
         run: timeout 15 adb -s emulator-5554 logcat -d -t 2500 > work/android-smoke/logcat.txt || true

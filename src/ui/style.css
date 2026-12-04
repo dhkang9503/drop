@@ -28,6 +28,14 @@ button:active { transform: translateY(1px); }
 .play-area { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 :where(html[data-platform="android"]) .play-area { bottom: var(--safe-bottom); }
 .banner-slot { display: none; }
+.native-ad-space { display: none; }
+@media (min-width: 320px) {
+  .viewport[data-native-banner] .play-area { bottom: calc(82px + var(--safe-bottom)); }
+  .viewport[data-native-banner] .native-ad-space {
+    display: block; position: absolute; inset: auto 0 0; z-index: 2;
+    height: calc(82px + var(--safe-bottom)); touch-action: none;
+  }
+}
 @media (min-width: 320px) and (min-height: 600px) {
   .viewport[data-test-banner] .play-area { bottom: var(--banner-space); }
   .viewport[data-test-banner] .banner-slot {
@@ -191,6 +199,23 @@ button:active { transform: translateY(1px); }
 .settings-card h2 { margin: 0 0 5px; }
 .settings-card button { min-height: 46px; font-size: 13px; }
 .settings-card .utility { padding-block: 3px; }
+.settings-body { display: grid; gap: 7px; min-width: 0; }
+.settings-card:has(.settings-purchase:not([hidden])) {
+  max-height: 624px; grid-template-rows: auto minmax(0, 1fr) auto auto; overflow: hidden;
+  padding-block: 12px; gap: 5px;
+}
+.settings-card:has(.settings-purchase:not([hidden])) .settings-body {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; gap: 5px;
+}
+.settings-purchase { border-top: 1px solid #ffefd327; padding-top: 7px; text-align: left; }
+.settings-purchase h3 { margin: 0; font-size: 14px; }
+.settings-purchase p { margin: 4px 0 6px; color: var(--soft); font-size: 11px; }
+.settings-purchase button:disabled { opacity: .55; cursor: default; }
+.settings-purchase [role="status"]:empty { display: none; }
+.settings-card #restore-ads { white-space: nowrap; font-size: 11px; padding-inline: 5px; }
+.settings-privacy { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.settings-privacy .utility { width: auto; padding-inline: 4px; font-size: 11px; }
+.settings-privacy a { display: inline-flex; align-items: center; min-height: 44px; color: var(--soft); font-size: 11px; }
 .settings-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .settings-toggles button { padding-inline: 9px; }
 .volume-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; color: var(--soft); text-align: left; font-size: 12px; padding-inline: 3px; }
