@@ -25,6 +25,8 @@ const device = registerPlugin<{
 const CACHE = 'drop-share'
 const EXPIRY_MS = 24 * 60 * 60 * 1000
 const handle = (task: Promise<unknown>) => { void task.catch(() => undefined) }
+const removeShareFolder = (path: string) =>
+  Filesystem.rmdir({ path, directory: Directory.Cache, recursive: true }).catch(() => undefined)
 
 async function pruneShareCache() {
   try {
@@ -33,7 +35,7 @@ async function pruneShareCache() {
     for (const { name, type } of files) {
       const created = Number(name.split('-')[0])
       if (type === 'directory' && /^\d+-[a-f0-9-]+$/.test(name) && created < cutoff) {
-        await Filesystem.rmdir({ path: `${CACHE}/${name}`, directory: Directory.Cache, recursive: true }).catch(() => undefined)
+        await removeShareFolder(`${CACHE}/${name}`)
       }
     }
   } catch { /* The cache directory may not exist yet. */ }
@@ -47,9 +49,15 @@ async function cachePng(file: File) {
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(file)
   })
-  const path = `${CACHE}/${Date.now()}-${crypto.randomUUID()}/${file.name}`
-  const { uri } = await Filesystem.writeFile({ path, data, directory: Directory.Cache, recursive: true })
-  return { path, uri }
+  const folder = `${CACHE}/${Date.now()}-${crypto.randomUUID()}`
+  const path = `${folder}/${file.name}`
+  try {
+    const { uri } = await Filesystem.writeFile({ path, data, directory: Directory.Cache, recursive: true })
+    return { folder, path, uri }
+  } catch (error) {
+    await removeShareFolder(folder)
+    throw error
+  }
 }
 
 function applyInsets(insets: Insets) {
@@ -97,22 +105,26 @@ export async function androidPlatform(): Promise<Platform> {
       },
     },
     share: async (file, score, scenery) => {
+      let folder: string | undefined
       try {
-        const { uri } = await cachePng(file)
+        const cached = await cachePng(file)
+        folder = cached.folder
         await Share.share({
           title: 'DROP', dialogTitle: 'Share your DROP tower',
-          text: `${score} ${blockUnit(score)} · ${scenery}\n${SHARE_URL}`, files: [uri],
+          text: `${score} ${blockUnit(score).toLowerCase()} · ${scenery}\n${SHARE_URL}`, files: [cached.uri],
         })
         return 'shared'
       } catch (error) {
+        if (folder) await removeShareFolder(folder)
         // Capacitor Android reports a dismissed chooser as a rejected call.
         if (error instanceof Error && /cancel|abort/.test(error.message.toLowerCase())) return 'cancelled'
         return 'fallback'
       }
     },
     saveImage: async file => {
-      const { path } = await cachePng(file)
-      return (await device.savePng({ path, name: file.name })).saved
+      const { folder, path } = await cachePng(file)
+      try { return (await device.savePng({ path, name: file.name })).saved }
+      finally { await removeShareFolder(folder) }
     },
     copyLink: () => Clipboard.write({ string: SHARE_URL }),
   }

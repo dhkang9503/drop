@@ -1,14 +1,19 @@
 import { _android as android, type Page, type Locator } from 'playwright'
 import { expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { ENDLESS_RULES, distanceFor, heightFor } from '../../src/engine/rules'
 import { Game } from '../../src/engine/game'
 import { material } from '../../src/render/palette'
+import { CAMEO_KEY } from '../../src/storage/cameo'
+import release from '../../android-release.json'
 
 const apk = process.argv[2]
-if (!apk) throw new Error('Usage: tsx scripts/android/smoke.ts <debug.apk> [output-directory]')
+if (!apk) throw new Error('Usage: tsx scripts/android/smoke.ts <debug.apk> [output-directory] [earlier-fixed.apk]')
 const output = process.argv[3] ?? 'work/android-smoke'
+const earlier = process.argv[4]
 mkdirSync(output, { recursive: true })
 
 const pkg = 'com.dhkang9503.drop.debug'
@@ -19,6 +24,20 @@ const seed = 107
 const planned = new Game(ENDLESS_RULES)
 planned.start({ seed, mode: 'normal', pressure: 'standard' })
 const appTimeout = 45_000
+const buildTools = join(process.env.ANDROID_HOME ?? '', 'build-tools/35.0.0')
+
+function metadata(path: string) {
+  const inspect = (tool: string, ...args: string[]) =>
+    execFileSync(join(buildTools, tool), [...args, path], { timeout: 45_000 }).toString()
+  const [packageLine] = inspect('aapt', 'dump', 'badging').split('\n')
+  expect(packageLine).toContain(`name='${pkg}'`)
+  const version = packageLine.match(/versionName='([^']+)'/)?.[1]
+  const code = Number(packageLine.match(/versionCode='(\d+)'/)?.[1])
+  const build = createHash('sha256').update(readFileSync(path)).digest('hex')
+  const signer = inspect('apksigner', 'verify', '--print-certs').match(/^Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})$/m)?.[1]
+  expect(signer).toBeDefined()
+  return { version, code, build, signer }
+}
 
 android.setDefaultTimeout(appTimeout)
 const [device] = await android.devices()
@@ -129,13 +148,21 @@ async function verifyRecord(page: Page) {
 }
 
 try {
+  const candidate = metadata(apk)
+  expect([candidate.version, candidate.code]).toEqual([release.version, release.versionCode])
+  const baseline = earlier ? metadata(earlier) : candidate
+  if (earlier) {
+    expect(candidate.signer).toBe(baseline.signer)
+    expect(candidate.build).not.toBe(baseline.build)
+    expect(candidate.code).toBeGreaterThanOrEqual(baseline.code)
+  }
   shell('wm', 'size', '1080x2340')
   shell('wm', 'density', '420')
   shell('input', 'keyevent', '82')
   shell('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed')
   shell('cmd', 'connectivity', 'airplane-mode', 'enable')
   expect(shell('settings', 'get', 'global', 'airplane_mode_on')).toBe('1')
-  expect(adb('install', '-r', apk).toString()).toContain('Success')
+  expect(adb('install', '-r', earlier ?? apk).toString()).toContain('Success')
   shell('am', 'force-stop', pkg)
   const { page, shellLaunchMs, readyMs } = await open()
   expect(new URL(page.url()).hostname).toBe('localhost')
@@ -144,12 +171,17 @@ try {
     (await navigator.serviceWorker.getRegistrations()).length === 0)).toBe(true)
 
   await openSettings(page)
-  await expect(page.locator('.build-info')).toContainText('DROP v0.10.0')
+  await expect(page.locator('.build-info')).toContainText(`DROP v${baseline.version}`)
   await expect(page.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'true')
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden()
   const nativeFeedback = await page.evaluateHandle(seed => {
-    const calls = { haptics: 0, notes: 0 }
+    const calls = { haptics: 0, notes: 0, cameo: false }
+    new MutationObserver(records => {
+      calls.cameo ||= records.some(record => [...record.addedNodes].some(node =>
+        node instanceof Element && node.matches('.mischievous-block')))
+    }).observe(document.querySelector('.stage')!, { childList: true })
+    Math.random = () => 0
     const random = crypto.getRandomValues.bind(crypto)
     crypto.getRandomValues = function (values) {
       if (values instanceof Uint32Array && values.length === 1) {
@@ -181,6 +213,12 @@ try {
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
   const banner = page.getByRole('complementary', { name: 'Test ad' })
   await expect(banner).toBeVisible()
+  const layout = await page.evaluate(() => {
+    const area = document.querySelector('.play-area')!.getBoundingClientRect()
+    const slot = document.querySelector('.banner-slot')!.getBoundingClientRect()
+    return { playBottom: area.bottom, bannerTop: slot.top }
+  })
+  expect(layout.playBottom).toBeCloseTo(layout.bannerTop, 0)
   expect((await page.locator('.stage').boundingBox())!.width).toBeCloseTo(await page.evaluate(() => innerWidth), 0)
   await tap(page, banner)
   await expect(page.locator('#score')).toHaveText('0')
@@ -231,9 +269,11 @@ try {
   await expect(page.locator('#result')).toBeVisible({ timeout: appTimeout })
   await expect(page.locator('#result-score')).toHaveText('10')
   await expect(page.locator('#result-zone')).toHaveText('FOREST')
-  await expect.poll(() => nativeFeedback.evaluate(calls => calls.haptics)).toBeGreaterThan(0)
+  await expect.poll(() => nativeFeedback.evaluate(calls => calls.haptics)).toBe(11)
   await expect.poll(() => nativeFeedback.evaluate(calls => calls.notes)).toBeGreaterThan(0)
-  await nativeFeedback.dispose()
+  expect(await nativeFeedback.evaluate(calls => calls.cameo)).toBe(false)
+  const actions = (await page.locator('.result-actions').boundingBox())!
+  expect(actions.y + actions.height).toBeLessThan(layout.bannerTop)
   writeFileSync(`${output}/result.png`, adb('exec-out', 'screencap', '-p'))
 
   await tap(page, page.getByRole('button', { name: 'Share', exact: true }))
@@ -245,30 +285,58 @@ try {
   writeFileSync(`${output}/share-card.png`, bytes)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Share result' })).toBeHidden()
+  await expect.poll(() => shell('run-as', pkg, 'find', 'cache/drop-share', '-name', 'DROP-10-blocks.png')).toBe('')
   await tap(page, page.getByRole('button', { name: 'Home', exact: true }))
   await verifyRecord(page)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeHidden()
   await openSettings(page)
-  await tap(page, page.getByRole('button', { name: 'Haptics' }))
-  await expect(page.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'false')
+  for (const name of ['Music', 'Sound effects', 'Haptics']) {
+    const toggle = page.getByRole('button', { name, exact: true })
+    await tap(page, toggle)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  }
+  shell('input', 'keyevent', '4')
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden()
+  await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
+  planned.start({ seed, mode: 'normal', pressure: 'standard' })
+  await drop(page)
+  await expect(page.locator('#score')).toHaveText('1')
+  advancePlan()
+  await aim(page, 295)
+  await drop(page)
+  await expect.poll(() => nativeFeedback.evaluate(calls => calls.cameo)).toBe(true)
+  await expect(page.locator('#result-score')).toHaveText('1')
+  expect(await nativeFeedback.evaluate(calls => calls.haptics)).toBe(11)
+  await nativeFeedback.dispose()
+  const nativeSnapshot = () => shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')
   await expect.poll(() => shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')
     .replaceAll('&quot;', '"').replaceAll('\\"', '"')).toContain('"vibration":false')
+  await expect.poll(() => nativeSnapshot().replaceAll('&quot;', '"')).toContain(`"${CAMEO_KEY}":"10"`)
 
-  const persisted = shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')
+  const persisted = nativeSnapshot()
   shell('am', 'force-stop', pkg)
   expect(adb('install', '-r', apk).toString()).toContain('Success')
-  expect(shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')).toBe(persisted)
+  expect(nativeSnapshot()).toBe(persisted)
   const { page: restarted } = await open()
   await verifyRecord(restarted)
   shell('input', 'keyevent', '4')
   await expect(restarted.getByRole('dialog', { name: 'Records' })).toBeHidden()
   await openSettings(restarted)
-  await expect(restarted.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(restarted.locator('.build-info')).toContainText(`DROP v${release.version}`)
+  for (const name of ['Music', 'Sound effects', 'Haptics']) {
+    await expect(restarted.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'false')
+  }
+  expect(await restarted.locator('#app').evaluate(element => [
+    element.textContent, ...Array.from(element.querySelectorAll('[aria-label]'), child => child.getAttribute('aria-label')),
+  ].join(' '))).not.toMatch(/[\uac00-\ud7a3]/)
+  expect(nativeSnapshot()).toBe(persisted)
 
   const proof = { platform: 'Android Emulator', sdk: shell('getprop', 'ro.build.version.sdk'), shellLaunchMs, readyMs,
-    longViewport: '1080×2340', offlineScore: 10, recordAndPreferencesRetained: true, reinstall: 'same signed APK',
-    shareChooser: true, png: '1080×1350', appLanguage: 'en', nativeHapticsCalls: true, audioOscillators: true }
+    longViewport: '1080×2340', offlineScore: 10, recordPreferencesCooldownRetained: true,
+    install: earlier ? 'distinct APKs with the same certificate' : 'same signed APK', candidate, baseline,
+    shareChooser: true, shareCancellationCleaned: true, png: '1080×1350', appLanguage: 'en',
+    nativeHapticsCalls: 11, audioOscillators: true }
   writeFileSync(`${output}/report.json`, JSON.stringify(proof, null, 2))
   console.log(JSON.stringify(proof))
 } finally { await device.close() }

@@ -1,6 +1,14 @@
 name: DROP Android
 on:
   workflow_dispatch:
+    inputs:
+      require_fixed_signing:
+        description: Require the pinned test certificate
+        type: boolean
+        default: true
+      previous_run_id:
+        description: Earlier fixed-signing run ID to verify a data-preserving update
+        type: string
   push:
     paths:
       - 'android/**'
@@ -17,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: drop-android-${{ github.ref }}
@@ -29,6 +38,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       artifact: ${{ steps.package.outputs.artifact }}
+      signing: ${{ steps.assemble.outputs.signing }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -45,42 +55,63 @@ jobs:
       - run: bash scripts/android/ci-sdk.sh 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - run: npm run android:sync
       - name: Assemble test APK
+        id: assemble
         working-directory: android
         env:
           DROP_ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.DROP_ANDROID_DEBUG_KEYSTORE_B64 }}
           DROP_ANDROID_DEBUG_STORE_PASSWORD: ${{ secrets.DROP_ANDROID_DEBUG_STORE_PASSWORD }}
           DROP_ANDROID_DEBUG_KEY_ALIAS: ${{ secrets.DROP_ANDROID_DEBUG_KEY_ALIAS }}
           DROP_ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.DROP_ANDROID_DEBUG_KEY_PASSWORD }}
+          DROP_ANDROID_DEBUG_CERT_SHA256: ${{ vars.DROP_ANDROID_DEBUG_CERT_SHA256 }}
+          REQUIRE_FIXED_SIGNING: ${{ github.event_name == 'workflow_dispatch' && (inputs.require_fixed_signing || inputs.previous_run_id != '') }}
         run: |
           set -euo pipefail
-          if [[ -n "$DROP_ANDROID_DEBUG_KEYSTORE_B64" ]]; then
+          if [[ -n "$DROP_ANDROID_DEBUG_KEYSTORE_B64$DROP_ANDROID_DEBUG_STORE_PASSWORD$DROP_ANDROID_DEBUG_KEY_ALIAS$DROP_ANDROID_DEBUG_KEY_PASSWORD$DROP_ANDROID_DEBUG_CERT_SHA256" ]]; then
+            : "${DROP_ANDROID_DEBUG_KEYSTORE_B64:?Missing test keystore}"
             : "${DROP_ANDROID_DEBUG_STORE_PASSWORD:?Missing test store password}"
             : "${DROP_ANDROID_DEBUG_KEY_ALIAS:?Missing test alias}"
             : "${DROP_ANDROID_DEBUG_KEY_PASSWORD:?Missing test key password}"
+            [[ "$DROP_ANDROID_DEBUG_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Configure the SHA-256 certificate pin.'; exit 1; }
             umask 077
-            export DROP_ANDROID_DEBUG_KEYSTORE="$RUNNER_TEMP/drop-test.keystore"
-            trap 'rm -f "$DROP_ANDROID_DEBUG_KEYSTORE"' EXIT
+            DROP_ANDROID_DEBUG_KEYSTORE=$(mktemp "$RUNNER_TEMP/drop-test.XXXXXXXX")
+            export DROP_ANDROID_DEBUG_KEYSTORE
+            trap 'rm -f -- "$DROP_ANDROID_DEBUG_KEYSTORE"' EXIT
             printf '%s' "$DROP_ANDROID_DEBUG_KEYSTORE_B64" | base64 --decode > "$DROP_ANDROID_DEBUG_KEYSTORE"
+            echo 'signing=fixed' >> "$GITHUB_OUTPUT"
+          elif [[ "$REQUIRE_FIXED_SIGNING" == true ]]; then
+            echo '::error::Configure the pinned test certificate and four signing secrets before building an update APK.'
+            exit 1
           else
-            echo "::notice::This APK uses a runner debug key. Reinstalling over APKs from other runs requires a configured test key."
+            echo '::notice::Temporary QA signing. This APK is only for clean installs.'
+            echo 'signing=temporary' >> "$GITHUB_OUTPUT"
           fi
           ./gradlew --version
           ./gradlew --no-daemon assembleDebug
       - name: Verify package and prepare artifact
         id: package
+        env:
+          SIGNING: ${{ steps.assemble.outputs.signing }}
+          DROP_ANDROID_DEBUG_CERT_SHA256: ${{ vars.DROP_ANDROID_DEBUG_CERT_SHA256 }}
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
           version=$(node -p 'require("./android-release.json").version')
+          code=$(node -p 'require("./android-release.json").versionCode')
           artifact="DROP-$version-${GITHUB_SHA:0:7}-debug"
           mkdir -p work/android-apk
           apk="work/android-apk/$artifact.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > work/android-apk/signature.txt
+          if [[ "$SIGNING" == fixed ]]; then
+            actual=$(awk '/^Signer #1 certificate SHA-256 digest: / { print $NF }' work/android-apk/signature.txt)
+            [[ "$actual" == "${DROP_ANDROID_DEBUG_CERT_SHA256,,}" ]] || { echo 'Unexpected APK signing certificate.'; exit 1; }
+          fi
+          printf '%s\n' "$SIGNING" > work/android-apk/signing-profile.txt
           "$tools/aapt" dump badging "$apk" > work/android-apk/package.txt
           "$tools/aapt" dump permissions "$apk" >> work/android-apk/package.txt
           grep -F "package: name='com.dhkang9503.drop.debug'" work/android-apk/package.txt
           grep -F "versionName='$version'" work/android-apk/package.txt
+          grep -F "versionCode='$code'" work/android-apk/package.txt
           grep -F "sdkVersion:'24'" work/android-apk/package.txt
           grep -F "targetSdkVersion:'36'" work/android-apk/package.txt
           unzip -p "$apk" assets/public/index.html | grep -F 'lang="en"'
@@ -90,6 +121,7 @@ jobs:
           fi
           rm work/android-apk/entries.txt
           (cd work/android-apk && sha256sum "$artifact.apk" > SHA256SUMS)
+          if [[ "$SIGNING" == temporary ]]; then artifact+=-temporary-signing; fi
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -113,11 +145,26 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: work/android-apk
+      - name: Validate requested comparison run
+        if: github.event_name == 'workflow_dispatch' && inputs.previous_run_id != ''
+        env:
+          PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
+          SIGNING: ${{ needs.build.outputs.signing }}
+        run: |
+          [[ "$SIGNING" == fixed && "$PREVIOUS_RUN_ID" =~ ^[0-9]+$ && "$PREVIOUS_RUN_ID" != "$GITHUB_RUN_ID" ]]
+      - uses: actions/download-artifact@v8
+        if: github.event_name == 'workflow_dispatch' && inputs.previous_run_id != ''
+        with:
+          pattern: DROP-*-debug
+          path: work/previous-android-apk
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.previous_run_id }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - run: bash scripts/android/ci-sdk.sh 'platform-tools' 'emulator' 'system-images;android-36;aosp_atd;x86_64'
+      - run: bash scripts/android/ci-sdk.sh 'platform-tools' 'build-tools;35.0.0' 'emulator' 'system-images;android-36;aosp_atd;x86_64'
       - name: Start Android 16 emulator
         run: |
           set -euo pipefail
@@ -140,8 +187,19 @@ jobs:
             sleep 5
           done
           exit 1
-      - name: Play, share and reinstall offline on Android
-        run: npx tsx scripts/android/smoke.ts work/android-apk/*.apk work/android-smoke
+      - name: Play, share and verify data across offline APK updates
+        env:
+          PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          candidate=(work/android-apk/*.apk)
+          baseline=(work/previous-android-apk/*.apk)
+          [[ ${#candidate[@]} == 1 ]]
+          if [[ -n "$PREVIOUS_RUN_ID" ]]; then
+            [[ ${#baseline[@]} == 1 && "$(cat work/previous-android-apk/signing-profile.txt)" == fixed ]]
+          fi
+          npx tsx scripts/android/smoke.ts "${candidate[0]}" work/android-smoke "${baseline[@]}"
       - name: Collect Android log
         if: always()
         run: timeout 15 adb -s emulator-5554 logcat -d -t 2500 > work/android-smoke/logcat.txt || true
