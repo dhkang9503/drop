@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test'
 import { Game } from '../../src/engine/game'
 import { aimLimit } from '../../src/engine/pressure'
-import { JOURNEY_RULES, STAGE_CLEAR_MS, WORLDS } from '../../src/engine/journey'
+import { JOURNEY_RULES, WORLDS } from '../../src/engine/journey'
 import { compensatedAim } from '../../src/bots/bots'
 import { TouchGame } from './touch'
 
 test('touches all six Journey environments and revisits a checkpoint, postcards and tower', async ({ page }, info) => {
-  test.skip(info.project.name !== 'tall-touch', 'The continuous recording uses Pixel Chromium CDP touch')
+  test.skip(!['tall-touch', 'iphone-webkit'].includes(info.project.name), 'One full Journey run per engine')
   test.setTimeout(235_000)
   const applicationErrors: string[] = []
   page.on('pageerror', error => applicationErrors.push(error.message))
@@ -69,21 +69,23 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
       materialCaptured = true
     }
     const stageComplete = n % 8 === 0
-    if (stageComplete) {
+    if (stageComplete && n !== 48) {
       // Observe all short-lived details in one rendered frame, even when the runner is busy.
       const [reveal] = await Promise.all([
         page.waitForFunction(() => {
           const clear = document.querySelector<HTMLElement>('#stage-clear')!
-          if (clear.hidden) return false
+          const timer = document.querySelector<HTMLElement>('#aim-timer')!
+          if (clear.hidden || timer.hidden) return false
+          const bounds = clear.getBoundingClientRect()
           return {
-            timerHidden: document.querySelector<HTMLElement>('#aim-timer')!.hidden,
             stars: document.querySelector('#clear-stars')?.textContent,
             filled: document.querySelectorAll('#stage-dots .filled').length,
+            passThrough: document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)?.matches('canvas.scene'),
           }
         }, undefined, { timeout: 8000 }),
         touch.tap(),
       ])
-      expect(await reveal.jsonValue()).toEqual({ timerHidden: true, stars: '★★★', filled: 8 })
+      expect(await reveal.jsonValue()).toEqual({ stars: '★★★', filled: 0, passThrough: true })
       await reveal.dispose()
       if (n === 8) await page.screenshot({ path: info.outputPath('unlock.png'), scale: 'css' })
     } else await touch.tap()
@@ -98,17 +100,14 @@ test('touches all six Journey environments and revisits a checkpoint, postcards 
     model.aimBy(aim - model.active!.x)
     model.drop()
     model.tick(model.fallDuration + model.cameraMs + .000001)
+    model.skipClear()
     expect(model.score).toBe(n)
-    if (stageComplete) {
-      // Let the short reveal finish while retaining the same touch-driven run.
-      await expect(page.locator('#stage-clear')).toBeHidden()
-      model.tick(STAGE_CLEAR_MS)
-    }
   }
   expect(choiceCount).toBeGreaterThan(0)
   expect(windCaptured).toBe(true)
   await expect(page.locator('#result')).toBeVisible()
   await expect(page.locator('#result-label')).toHaveText('여정 완료')
+  await expect(page.locator('#result-award')).toHaveText('Milky Way · ★★★')
   await expect(page.locator('#result-score')).toHaveText('48')
   await page.screenshot({ path: info.outputPath('result.png'), scale: 'css' })
   await page.getByRole('button', { name: '탑 저장' }).tap()
@@ -143,13 +142,13 @@ test('motion and music are independent and settings survive a reload', async ({ 
   await page.goto('/')
   await page.getByRole('button', { name: '설정' }).tap()
   await page.getByRole('button', { name: /모션 감소/ }).tap()
-  await page.getByRole('button', { name: /배경 사운드/ }).tap()
+  await page.getByRole('button', { name: /배경음악/ }).tap()
   await expect(page.locator('.stage')).toHaveAttribute('data-motion', 'reduce')
   await page.getByRole('button', { name: '환경과 블록 도움말' }).tap()
   await expect(page.getByRole('dialog', { name: '환경과 블록' })).toContainText('가벼운 유리')
   await page.reload()
   await page.getByRole('button', { name: '설정' }).tap()
   await expect(page.getByRole('button', { name: /모션 감소/ })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('button', { name: /배경 사운드/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: /배경음악/ })).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByRole('button', { name: /효과음/ })).toHaveAttribute('aria-pressed', 'true')
 })

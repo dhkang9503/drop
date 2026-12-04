@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../../src/engine/game'
 import { JOURNEY_RULES, STAGE_CLEAR_MS, STAGE_SIZE, stageFor, starsFor } from '../../src/engine/journey'
+import { PRESSURE_RULES } from '../../src/engine/pressure'
 import { judge, landingWindow, overlapFor, type Block } from '../../src/engine/rules'
 import { Playback, Recorder, stats, validReplay } from '../../src/replay/replay'
 import { JourneyStore, GALLERY_LIMIT } from '../../src/storage/journey'
@@ -97,6 +98,38 @@ describe('Journey rules and replay', () => {
 })
 
 describe('Journey checkpoint and archival boundaries', () => {
+  it.each([false, true])('replays a timed stage transition and preserves a full checkpoint timer (automatic continuation: %s)', immediate => {
+    const store = new JourneyStore(driver())
+    const game = new Game(PRESSURE_RULES)
+    game.start({ mode: 'journey', seed: 107, pressure: 'standard' })
+    const recorder = new Recorder(game.session)
+    game.onAim = (x, at) => recorder.aim(x, at)
+    game.onDrop = (x, at, timing) => recorder.drop(x, at, timing)
+    game.onGate = (kind, at) => recorder.gate(kind, at)
+    game.onLanding = () => {
+      const replay = recorder.confirmed(game)
+      if (game.cleared) store.complete(game, replay)
+    }
+    for (let n = 1; n <= STAGE_SIZE; n++) land(game, 180, false)
+    expect(game.lastStageClear).toMatchObject({ stage: 0, stars: 3 })
+    if (immediate) {
+      // Even if the resolving frame ran long, starting the next block uses this frame's clock.
+      game.tick(40)
+      game.skipClear()
+      expect(game.aimStartedAt - game.lastStageClear!.at).toBeCloseTo(game.cameraMs + 40, 4)
+    }
+    else game.tick(STAGE_CLEAR_MS - game.phaseTime)
+    const timer = game.aimTimer!
+    expect(timer.block).toBe(9)
+    expect(timer.remaining).toBeCloseTo(timer.limit, 4)
+    expect(store.restore(1)?.game.aimTimer).toEqual({ ...timer, remaining: timer.limit })
+    expect(Playback.restoreLive(recorder.capture(game)).active).toEqual(game.active)
+    land(game, 180)
+    const replay = new Playback(recorder.confirmed(game))
+    replay.advance(game.time)
+    expect(replay.game.tower).toEqual(game.tower)
+  })
+
   it('persists unlocks, recovers the exact next block, retries a failed segment and retains better stars', () => {
     const storage = driver()
     const store = new JourneyStore(storage)

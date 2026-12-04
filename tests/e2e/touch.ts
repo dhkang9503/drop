@@ -1,14 +1,35 @@
-import { expect, type CDPSession, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { HEIGHT, WIDTH, distanceFor, heightFor, type Weight } from '../../src/engine/rules'
 import { material } from '../../src/render/palette'
 
 type Point = { x: number; y: number }
+type TouchType = 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel'
+type TouchSource = (type: TouchType, points: Point[]) => Promise<unknown>
+
+function webkitTouch(page: Page): TouchSource {
+  // Playwright's public WebKit touchscreen currently exposes tap only. Use its
+  // in-process WebKit page proxy to send the trusted native swipe sequence.
+  type Session = { send: (method: string, params: unknown) => Promise<unknown> }
+  type LocalPage = { _connection: { toImpl: (page: Page) => { delegate: { _pageProxySession: Session } } } }
+  const session = (page as unknown as LocalPage)._connection.toImpl(page).delegate._pageProxySession
+  let last: Point[] = []
+  return (type, points) => {
+    const touchPoints = (points.length ? points : last).map(({ x, y }, id) => ({ x: Math.round(x), y: Math.round(y), id }))
+    last = points
+    return session.send('Input.dispatchTouchEvent', { type, touchPoints })
+  }
+}
 
 export class TouchGame {
-  private constructor(readonly page: Page, readonly touch: CDPSession) {}
+  private constructor(readonly page: Page, private readonly send: TouchSource) {}
 
   static async attach(page: Page) {
-    return new TouchGame(page, await page.context().newCDPSession(page))
+    if (page.context().browser()?.browserType().name() === 'webkit') return new TouchGame(page, webkitTouch(page))
+    const session = await page.context().newCDPSession(page)
+    return new TouchGame(page, (type, points) => session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map((point, id) => ({ ...point, id, radiusX: 2, radiusY: 2 })),
+    }))
   }
 
   async stagePoint(x: number, y: number): Promise<Point> {
@@ -16,23 +37,20 @@ export class TouchGame {
   }
 
   private async stagePoints() {
-    const box = (await this.page.locator('canvas.scene').boundingBox())!
+    const box = await this.page.locator('canvas.scene').evaluate(canvas => canvas.getBoundingClientRect().toJSON() as DOMRect)
     return (x: number, y: number): Point => ({
       x: box.x + x * box.width / WIDTH,
       y: box.y + y * box.height / HEIGHT,
     })
   }
 
-  async event(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: Point[] = []) {
-    await this.touch.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: points.map((point, id) => ({ ...point, id, radiusX: 2, radiusY: 2 })),
-    })
+  async event(type: TouchType, points: Point[] = []) {
+    await this.send(type, points)
   }
 
   async tap(x = 180, y = 350) {
-    await this.event('touchStart', [await this.stagePoint(x, y)])
-    await this.event('touchEnd')
+    const point = await this.stagePoint(x, y)
+    await this.page.touchscreen.tap(point.x, point.y)
   }
 
   async swipe(dx: number, dy = 0) {
@@ -83,14 +101,19 @@ export class TouchGame {
       return current
     }
     await expect.poll(sample, { message: `Block ${n} is visible before aiming` }).not.toBeNull()
-    const dx = x - current!
-    if (Math.abs(dx) >= 24) await this.swipe(dx)
-    else if (Math.abs(dx) > 1.5) {
-      // Give Chromium's synthetic touch stream enough distance and measure the actual intermediate position.
-      const shift = x > 180 ? -52 : 52
-      await this.swipe(shift)
-      await expect.poll(async () => Math.abs((await sample() ?? x) - x)).toBeGreaterThan(24)
-      await this.swipe(x - current!)
+    const afterPaint = async () => {
+      await this.page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      return sample()
+    }
+    for (let attempt = 0; attempt < 3 && current !== null && Math.abs(x - current) > 1.5; attempt++) {
+      if (Math.abs(x - current) < 24) {
+        // Make short adjustments measurable through native touch coalescing.
+        await this.swipe(x > 180 ? -52 : 52)
+        const moved = await afterPaint()
+        if (moved === null || Math.abs(x - moved) < 24) continue
+      }
+      await this.swipe(x - current)
+      await afterPaint()
     }
     await expect.poll(async () => Math.abs((await sample() ?? Infinity) - x), {
       message: `Block ${n} is aligned after the swipe`,

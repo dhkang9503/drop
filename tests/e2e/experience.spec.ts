@@ -65,7 +65,7 @@ test('perfect streak, close call and pause freezes the visible falling frame', a
   await game.place(2, 180)
   await game.place(3, 180)
   await game.place(4, 180)
-  await expect(page.locator('#feedback')).toHaveText('COMBO ×3')
+  await expect(page.locator('#landing-combo')).toHaveText('COMBO ×3')
   await page.screenshot({ path: info.outputPath('perfect.png') })
   await game.place(5, 230)
   await expect(page.locator('#feedback')).toHaveText('CLOSE CALL')
