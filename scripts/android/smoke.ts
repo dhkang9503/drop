@@ -140,6 +140,8 @@ async function open() {
   const embedded = await device.webView({ socketName: `webview_devtools_remote_${pid}` })
   const page = await embedded.page()
   await page.getByRole('button', { name: 'PLAY', exact: true }).waitFor({ timeout: appTimeout })
+  await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
+    undefined, { timeout: appTimeout })
   return { page, shellLaunchMs: Number(launch.match(/TotalTime:\s*(\d+)/)?.[1] ?? 0), readyMs: Math.round(performance.now() - start) }
 }
 

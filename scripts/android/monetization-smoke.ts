@@ -53,7 +53,7 @@ async function verifyBanner() {
   const x = (fraction: number) => String(Math.round((stage.x + stage.width * fraction) * ratio))
   const y = String(Math.round((stage.y + stage.height * .51) * ratio))
   const adY = String(Math.round((slot.y + 32 + 25) * ratio))
-  const touches = await page.locator('.stage').evaluateHandle(element => {
+  const touches = await page.locator('canvas.scene').evaluateHandle(element => {
     const received = { starts: 0 }
     element.addEventListener('pointerdown', () => { received.starts++ })
     return received
@@ -75,7 +75,7 @@ async function verifyBanner() {
   await expect(page.locator('#result-score')).toHaveText('1')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
   await expect(page.locator('.native-ad-space')).toBeVisible()
-  console.log('The native Google test banner loaded and remained visible on the result screen.')
+  console.log('The native Google test banner stayed visible through results and kept cross-boundary touches out of the other view.')
 }
 
 async function verifyMockPurchase() {
