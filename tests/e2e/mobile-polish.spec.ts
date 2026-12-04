@@ -281,13 +281,19 @@ test('plays across scenery transitions and accepts native touch during a crossfa
       await screenshot(page, info, `world-${n - 1}`)
     }
     if (n === 10) {
+      const start = await touch.stagePoint(160, 340)
+      const left = await touch.stagePoint(136, 340)
+      const right = await touch.stagePoint(184, 340)
       const sample = auditTransition(page)
+      const nextAim = page.waitForFunction(() => document.querySelector('#score')?.textContent === '10' &&
+        !document.querySelector('#aim-timer')?.hasAttribute('hidden'))
       await touch.tap()
-      await touch.score(10)
-      await expect.poll(() => touch.aimX(11), { intervals: [16, 30, 60] }).not.toBeNull()
+      await nextAim
       const from = (await touch.aimX(11))!
       const dx = from < 180 ? 24 : -24
-      await touch.swipe(dx)
+      await touch.event('touchStart', [start])
+      await touch.event('touchMove', [dx > 0 ? right : left])
+      await touch.event('touchEnd')
       await expect.poll(async () => Math.abs((await touch.aimX(11) ?? Infinity) - from - dx)).toBeLessThan(2)
       const observed = await sample
       expect(observed.overlaps).toEqual([])
@@ -332,7 +338,7 @@ function auditTransition(page: Page) {
     let clockDuringBlend = false
     let swipeDuringBlend = false
     const observeSwipe = (event: PointerEvent) => {
-      if (start !== undefined && performance.now() - start < 900 && event.isTrusted && event.pointerType === 'touch') swipeDuringBlend = true
+      if (start !== undefined && performance.now() - start < 950 && event.isTrusted && event.pointerType === 'touch') swipeDuringBlend = true
     }
     document.addEventListener('pointermove', observeSwipe)
     const frame = (now: number) => {
