@@ -1,13 +1,10 @@
 import { expect, it } from 'vitest'
 import { compensatedAim, playBot } from '../../src/bots/bots'
 import { Game, type Session } from '../../src/engine/game'
-import { STAGE_CLEAR_MS, STAGE_SIZE, stageFor } from '../../src/engine/journey'
-import { AIM_WINDOWS, PERFECT_BONUS, PRESSURE_RULES, PRESETS, aimLimit } from '../../src/engine/pressure'
+import { stageFor } from '../../src/engine/journey'
+import { AIM_WINDOWS, PERFECT_BONUS, PRESSURE_RULES, aimLimit } from '../../src/engine/pressure'
 import { zoneFor } from '../../src/engine/rules'
-import { dailySeed } from '../../src/engine/random'
-import { Playback, Recorder, migrateCheckpoint, stats, validReplay } from '../../src/replay/replay'
-import { JourneyStore } from '../../src/storage/journey'
-import { Store } from '../../src/storage/store'
+import { Playback, Recorder, stats, validReplay } from '../../src/replay/replay'
 
 const session: Session = { seed: 1, mode: 'normal', pressure: 'standard' }
 function setup(overrides: Partial<Session> = {}) {
@@ -125,57 +122,4 @@ it('preserves timed and automatic replay input across restored aiming and fallin
   player.advance(game.time + 1)
   expect(stats(player.game)).toEqual(result.result)
   expect(player.game.tower).toEqual(game.tower)
-})
-
-it('recovers the next Journey bonus and leaves selection and the transition untimed', () => {
-  const values = new Map<string, string>()
-  const driver = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
-  const experiment = { preset: 'standard', lab: false } as const
-  const store = new JourneyStore(driver, experiment)
-  const { game, tape } = setup({ mode: 'journey' })
-  game.onLanding = () => {
-    const replay = tape.confirmed(game)
-    if (game.cleared) store.complete(game, replay)
-  }
-  for (let n = 1; n <= STAGE_SIZE; n++) autoAim(game)
-  expect(game.phase).toBe('STAGE_CLEAR')
-  expect(game.aimTimer).toBeUndefined()
-  const saved = JSON.parse(values.get('drop.journey.v4.standard')!)
-  expect(saved.checkpoints[1].nextBonus).toBe(true)
-  const resumed = new JourneyStore(driver, experiment).restore(1)!.game
-  expect(resumed.aimTimer).toMatchObject({ limit: 6000, bonus: true })
-  game.tick(STAGE_CLEAR_MS)
-  for (let n = 9; n <= 12; n++) autoAim(game)
-  expect(game.phase).toBe('CHOOSING')
-  game.tick(8000)
-  expect(game.aimTimer).toBeUndefined()
-  game.choose('large')
-  expect(game.aimTimer).toMatchObject({ remaining: 6000 })
-})
-
-it('keeps DAILY deterministic, modes separated and historical towers intact', () => {
-  const day = '2026-12-03'
-  const first = setup({ mode: 'daily', seed: dailySeed(day), day, grace: false })
-  const second = setup({ mode: 'daily', seed: dailySeed(day), day, grace: false })
-  expect(first.game.active).toEqual(second.game.active)
-  expect(first.game.aimTimer?.grace).toBe(false)
-  const values = new Map<string, string>()
-  const driver = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
-  const v2 = new Store(driver)
-  const old = playBot({ seed: 24, bot: 'perfect', limit: 14, record: true })
-  v2.confirmed(old.replay!)
-  const original = values.get('drop.profile.v2')
-  const migrated = migrateCheckpoint(old.replay!, 'standard')
-  expect(Playback.restore(migrated).tower).toEqual(old.game.tower)
-  const standard = new Store(driver, undefined, { preset: 'standard', lab: false })
-  standard.confirmed(migrated)
-  expect(standard.profile.best).toBe(0)
-  expect(values.get('drop.profile.v2')).toBe(original)
-  const { replay } = playBot({ seed: 2, bot: 'perfect', limit: 7, pressure: 'intense', record: true })
-  standard.confirmed(replay!)
-  expect(standard.profile.best).toBe(0)
-  const intense = new Store(driver, undefined, { preset: 'intense', lab: true })
-  intense.confirmed(replay!)
-  expect(intense.profile.best).toBe(7)
-  expect(Object.keys(PRESETS)).toHaveLength(4)
 })

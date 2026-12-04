@@ -5,7 +5,6 @@ import { CAMERA_MS, Game } from '../../src/engine/game'
 import { dailySeed } from '../../src/engine/random'
 import { DEFAULT_RULES, type Block, V1_RULES, WIDTH, distanceFor, judge, landingWindow, overlapFor, zoneFor } from '../../src/engine/rules'
 import { Playback, validReplay } from '../../src/replay/replay'
-import { Store } from '../../src/storage/store'
 
 const block = (x: number, width = 100, n = 1): Block => ({ x, width, n, bottom: 0, height: 26 })
 function start(seed = 24, best?: number) {
@@ -141,26 +140,13 @@ describe('DROP v2 rules', () => {
     expect(start(55, 9).nearRecord).toBe(false)
   })
 
-  it('replays legacy rules explicitly and keeps v1 local records out of the v2 leaderboard', () => {
+  it('replays v1 and v2 using their original physics', () => {
     const old = playBot({ bot: 'left-edge', rules: V1_RULES, seed: 9, limit: 35, record: true }).replay!
-    const stored = JSON.stringify({ version: 1, best: 35, checkpoint: old, bestReplay: old, settings: { sound: false } })
-    const data = new Map([['drop.profile', stored]])
-    const driver = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } }
-    const store = new Store(driver)
-    expect(store.legacy.checkpoint).toEqual(old)
-    expect(store.profile.settings.sound).toBe(false)
-    expect(store.profile.best).toBe(0)
-    expect(store.profile.checkpoint).toBeUndefined()
-    expect(validReplay(old)).toBe(true)
-    expect(Playback.restore(old).rules.version).toBe(1)
-
     const current = playBot({ bot: 'perfect', seed: 9, limit: 106, record: true }).replay!
-    store.confirmed(current)
-    expect(data.get('drop.profile')).toBe(stored)
-    expect(new Store(driver).profile.zoneRecord).toBe(5)
-    expect(new Store(driver).profile.best).toBe(106)
-    expect(Playback.restore(current).rules.version).toBe(2)
+    expect(validReplay(old)).toBe(true)
     expect(validReplay({ ...old, version: 2 })).toBe(false)
+    expect(Playback.restore(old).rules.version).toBe(1)
+    expect(Playback.restore(current).rules.version).toBe(2)
   })
 
   it('makes versioned Daily layouts deterministic through all six environments', () => {

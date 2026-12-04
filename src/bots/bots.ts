@@ -2,7 +2,7 @@ import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../eng
 import { type Choice, JOURNEY_RULES, STAGE_CLEAR_MS } from '../engine/journey'
 import { PRESSURE_RULES, type Pressure } from '../engine/pressure'
 import { randomAt } from '../engine/random'
-import { type Rules, DEFAULT_RULES, WIDTH, aimInBounds, clamp, keepInBounds, landingWindow, overlapFor, zoneFor } from '../engine/rules'
+import { type Rules, DEFAULT_RULES, WIDTH, aimInBounds, clamp, keepInBounds, landingWindow, overlapFor } from '../engine/rules'
 import { type Replay, Recorder, stats } from '../replay/replay'
 
 export type Bot = 'perfect' | 'skilled' | 'casual' | 'edge' | 'fail' | 'random' | 'left-edge' | 'right-edge'
@@ -73,7 +73,7 @@ function target(game: Game, options: Options) {
   const error = errorFor(options.seed ^ 0x93cdc232, block.n, accuracy)
   if (options.bot === 'wind-direction') {
     const estimates = [0, 0, 8, 13, 12, 15]
-    return exact + wind - Math.sign(wind) * estimates[game.isJourney ? game.zone : zoneFor(block.n)] + error
+    return exact + wind - Math.sign(wind) * estimates[game.zone] + error
   }
   if (options.bot === 'wind-inexact') {
     const factor = .35 + .90 * randomAt(options.seed ^ 0xa171724, block.n)
@@ -86,7 +86,8 @@ function target(game: Game, options: Options) {
 
 export function playBot(options: Options): { game: Game; replay?: Replay; events: Landing[] } {
   const game = new Game(options.rules ?? (options.pressure ? PRESSURE_RULES : options.journey ? JOURNEY_RULES : DEFAULT_RULES))
-  const session = { seed: options.seed >>> 0, mode: options.journey ? 'journey' as const : 'normal' as const, best: options.best, ...(options.pressure ? { pressure: options.pressure } : {}) }
+  const session = { seed: options.seed >>> 0, mode: options.journey ? 'journey' as const : 'normal' as const, best: options.best,
+    ...(game.isTimed ? { pressure: options.pressure ?? 'standard' } : {}) }
   const events: Landing[] = []
   const recorder = options.record ? new Recorder(session) : undefined
   let replay: Replay | undefined

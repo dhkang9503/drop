@@ -7,10 +7,10 @@ import { material, smooth } from './palette'
 
 const BASELINE = 500
 export const RESULT_FLOOR = 414
-export const RESULT_TOP = 154
+export const RESULT_TOP = 119
 const CENTER = WIDTH / 2
 const PARTICLE_SEED = 759314
-export const JOURNEY_BLEND_MS = 900
+export const WORLD_BLEND_MS = 900
 
 const previewTower = new Game()
 previewTower.start({ seed: 707, mode: 'normal' })
@@ -25,7 +25,6 @@ export class Scene {
   scale = 1
   private ratio = 1
   private readonly skies = new Map<number, HTMLCanvasElement>()
-  private centerX = CENTER
   private lastTime = 0
   private cameraHeight = 0
   private zoom = 1
@@ -53,11 +52,11 @@ export class Scene {
     const progress = resolving && !this.reduceMotion ? smooth(game.phaseTime / game.cameraMs) : 1
     const world = home ? 0 : demonstrationWorld ?? game.zone
     const land = game.landing
-    const award = game.lastStageClear
-    const transition = !home && demonstrationWorld === undefined && !this.reduceMotion && award && !award.final
-      && world === award.stage + 1 && phase !== 'RESULT'
-    const previousWorld = transition ? award.stage : !game.isJourney && land?.zoneUp && resolving ? world - 1 : world
-    const blend = transition ? smooth((game.time - award.at) / JOURNEY_BLEND_MS) : progress
+    const change = game.worldChange
+    const transition = !home && demonstrationWorld === undefined && !this.reduceMotion && change && phase !== 'RESULT'
+      && (game.isEndless || game.isJourney) && world === change.from + 1
+    const previousWorld = transition ? change.from : !game.isJourney && land?.zoneUp && resolving ? world - 1 : world
+    const blend = transition ? smooth((game.time - change.at) / WORLD_BLEND_MS) : progress
     this.drawBackground(previousWorld, world, blend)
     const viewport = this.canvas.parentElement?.parentElement
     const edge = `${previousWorld}/${world}/${blend.toFixed(2)}/${home || phase === 'RESULT'}`
@@ -69,7 +68,6 @@ export class Scene {
       viewport.style.setProperty('--ground-edge', home || phase === 'RESULT' ? '#231e32' : color(2))
     }
 
-    this.centerX = CENTER
     this.zoom = 1
     this.baseline = BASELINE
     this.cameraHeight = game.height - (resolving ? (game.top?.height ?? 0) * (1 - progress) : 0)
@@ -102,28 +100,6 @@ export class Scene {
       const t = phase === 'RESOLVING' ? game.phaseTime : game.phaseTime + FAILURE_RESOLVE_MS
       this.failedBlock(game, game.landing, t)
     } else if (game.landing && phase !== 'RESULT' && !this.reduceMotion) this.effects(game.landing)
-  }
-
-  drawTower(tower: Block[], world: number, detail?: number, top = 100, floor = 492) {
-    this.drawBackground(world)
-    this.centerX = CENTER
-    const height = topOf(tower.at(-1))
-    const fit = Math.min(1, (floor - top) / Math.max(1, height))
-    this.zoom = detail === undefined ? fit : Math.max(fit, 1.35)
-    this.cameraHeight = detail === undefined ? 0 : height * detail
-    this.baseline = detail === undefined ? floor : (top + floor) / 2
-    const c = this.ctx
-    c.save()
-    if (detail !== undefined) {
-      const block = tower[Math.round(detail * (tower.length - 1))]
-      this.centerX = clamp(block?.x ?? CENTER, CENTER / this.zoom, WIDTH - CENTER / this.zoom)
-      c.beginPath()
-      c.rect(0, top, WIDTH, floor - top)
-      c.clip()
-    }
-    this.platform(1)
-    this.tower(tower)
-    c.restore()
   }
 
   private sky(world: number) {
@@ -213,7 +189,7 @@ export class Scene {
     c.restore()
   }
 
-  private x(x: number) { return CENTER + (x - this.centerX) * this.zoom }
+  private x(x: number) { return CENTER + (x - CENTER) * this.zoom }
   private y(y: number) { return this.baseline - (y - this.cameraHeight) * this.zoom }
 
   private platform(alpha: number) {

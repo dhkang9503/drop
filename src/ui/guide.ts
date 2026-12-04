@@ -5,8 +5,6 @@ import { PointerInput } from '../input/pointer'
 import { Scene } from '../render/scene'
 import { windSignal } from '../render/wind'
 
-const NOTICE_KEY = 'drop.guide.notice.v1'
-
 export class Guide {
   private readonly panel = document.createElement('section')
   private readonly scene: Scene
@@ -19,10 +17,7 @@ export class Guide {
   private drawn = ''
   private placed = false
   private focusBack?: HTMLElement
-  notice = true
-
-  constructor(private readonly stage: HTMLElement, private readonly feedback: Feedback, private readonly driver?: Storage) {
-    try { this.notice = driver?.getItem(NOTICE_KEY) !== 'seen' } catch { /* Storage is optional. */ }
+  constructor(private readonly stage: HTMLElement, private readonly feedback: Feedback) {
     this.panel.className = 'guide-panel'
     this.panel.setAttribute('role', 'dialog')
     this.panel.setAttribute('aria-modal', 'true')
@@ -72,14 +67,7 @@ export class Guide {
   get openNow() { return !this.panel.hidden }
   get musicWorld() { return this.world }
 
-  dismissNotice() {
-    if (!this.notice) return
-    this.notice = false
-    try { this.driver?.setItem(NOTICE_KEY, 'seen') } catch { /* Storage is optional. */ }
-  }
-
   open() {
-    this.dismissNotice()
     this.focusBack = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     this.stage.append(this.panel)
     this.panel.hidden = false
@@ -96,7 +84,7 @@ export class Guide {
     requestAnimationFrame(() => {
       const target = this.focusBack
       if (target?.getClientRects().length) target.focus({ preventScroll: true })
-      else this.stage.querySelector<HTMLElement>('.archives [data-action="guide"]')?.focus({ preventScroll: true })
+      else this.stage.querySelector<HTMLElement>('.home-links [data-action="guide"]')?.focus({ preventScroll: true })
     })
   }
 

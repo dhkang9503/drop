@@ -17,8 +17,16 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm run promo:render
+      - run: |
+          npm run dev -- --host 127.0.0.1 --port 4174 --strictPort &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          curl --silent --show-error --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4174/ >/dev/null
+          DROP_TEST_URL=http://127.0.0.1:4174/ npm run capture:mobile
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: drop-promo
-          path: work/promo/
+          path: |
+            work/promo/
+            work/mobile/
           if-no-files-found: error
