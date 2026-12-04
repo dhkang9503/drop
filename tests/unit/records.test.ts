@@ -63,7 +63,7 @@ it('preserves settings and original v1–v4 data and stores new replays separate
   expect(new Records(driver).best).toBe(0)
   const settings = new PreferenceStore(driver)
   expect(settings.values).toEqual({ sound: false, vibration: false, music: false, musicVolume: 58, effectsVolume: 24,
-    language: 'ko', tutorial: false, windTutorial: true, reducedMotion: true })
+    language: 'ko', firstPlay: false, windTutorial: true, reducedMotion: true })
   settings.values.musicVolume = 62
   settings.save()
   expect(new PreferenceStore(driver).values.musicVolume).toBe(62)

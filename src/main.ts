@@ -48,7 +48,7 @@ let sharing = false
 
 const input = new PointerInput(view.canvas, {
   canAim: () => game.phase === 'AIMING',
-  scale: () => scene.scale,
+  point: (x, y) => scene.point(x, y),
   sync: at => synchronize(Math.min(at, performance.now())),
   touch: () => { game.touchAim(); feedback.unlock() },
   move: dx => game.aimBy(dx),
@@ -73,11 +73,16 @@ function start() {
   finish()
   records.refresh()
   const seed = crypto.getRandomValues(new Uint32Array(1))[0]
+  const grace = settings.firstPlay && !records.hasRecords
+  if (settings.firstPlay) {
+    settings.firstPlay = false
+    preferences.save()
+  }
   game = new Game(ENDLESS_RULES)
-  game.start({ seed, mode: 'normal', pressure: 'standard', best: records.best, grace: settings.tutorial })
+  game.start({ seed, mode: 'normal', pressure: 'standard', best: records.best, grace })
   banner(true)
   resizeScene()
-  onboarding.start(settings.tutorial)
+  onboarding.start()
   const recorder = new Recorder(game.session)
   since = performance.now()
   previous = ''
@@ -88,10 +93,6 @@ function start() {
   game.onDrop = (x, at, timing) => {
     input.reset()
     recorder.drop(x, at, timing)
-    if (settings.tutorial) {
-      settings.tutorial = false
-      preferences.save()
-    }
   }
   game.onLanding = land => {
     replay = recorder.confirmed(game)
@@ -113,7 +114,7 @@ function pause() {
 
 function prepareImage() {
   const captured = game
-  pendingImage = resultImage(view.canvas, game.score, game.zone).then(file => {
+  pendingImage = resultImage(view.canvas, scene.imageRegion, game.score, game.zone).then(file => {
     if (game === captured) preparedImage = file
     return file
   }).catch(() => undefined)
@@ -172,9 +173,8 @@ function action(value: Action) {
       break
     case 'motion': settings.reducedMotion = !scene.reduceMotion; preferences.save(); break
     case 'vibration': settings.vibration = !settings.vibration; preferences.save(); break
-    case 'tutorial':
-      settings.tutorial = !settings.tutorial
-      settings.windTutorial = settings.tutorial
+    case 'windTutorial':
+      settings.windTutorial = !settings.windTutorial
       preferences.save()
       break
   }
@@ -202,7 +202,7 @@ function frame(now: number) {
   const blend = game.worldChange && game.time - game.worldChange.at < WORLD_BLEND_MS
   const skyTime = !scene.reduceMotion && (wind || blend || game.zone === 3) && phase !== 'RESULT' ? Math.floor(game.time / 32) : 0
   const signature = [phase, game.score, phase === 'AIMING' ? 0 : game.phaseTime,
-    active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, windTutorial, view.canvas.width, view.canvas.height].join(',')
+    active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, windTutorial, scene.revision, view.canvas.width, view.canvas.height].join(',')
   if (signature !== previous) {
     scene.draw(game, phase === 'HOME', windTutorial)
     if (phase === 'RESULT' && !pendingImage) prepareImage()

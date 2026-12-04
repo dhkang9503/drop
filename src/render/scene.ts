@@ -1,9 +1,10 @@
 import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { randomAt } from '../engine/random'
 import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, distanceFor, fallDistance, overlapWidth, topOf } from '../engine/rules'
-import { paintAurora, paintBackground, skyColors } from './background'
+import { paintAurora, paintBackground } from './background'
 import { windPalette, windSignal } from './wind'
 import { material, smooth } from './palette'
+import { logicalPoint, sceneLayout } from './layout'
 
 const BASELINE = 500
 export const aimingCenterY = (block: Block) => BASELINE - distanceFor(block.n) - block.height / 2
@@ -23,9 +24,8 @@ for (const x of [179, 167, 157, 168, 159, 174, 167, 153, 162]) {
 
 export class Scene {
   readonly ctx: CanvasRenderingContext2D
-  private readonly viewport: HTMLElement | null
-  scale = 1
-  private ratio = 1
+  private layout = sceneLayout(WIDTH, HEIGHT, HEIGHT)
+  revision = 0
   private readonly skies = new Map<number, HTMLCanvasElement>()
   private lastTime = 0
   private cameraHeight = 0
@@ -35,17 +35,31 @@ export class Scene {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
-    this.viewport = canvas.closest('.viewport')
   }
 
-  resize(scale: number, deviceRatio = window.devicePixelRatio) {
-    const ratio = Math.min(3, Math.max(.5, scale * deviceRatio))
-    this.scale = scale
-    if (this.canvas.width === Math.round(WIDTH * ratio) && this.canvas.height === Math.round(HEIGHT * ratio)) return
-    this.ratio = ratio
-    this.canvas.width = Math.round(WIDTH * ratio)
-    this.canvas.height = Math.round(HEIGHT * ratio)
-    this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+  resize(width: number, height: number, playHeight: number, deviceRatio = window.devicePixelRatio) {
+    const ratio = Math.min(3, deviceRatio)
+    const pixelsWide = Math.round(width * ratio)
+    const pixelsHigh = Math.round(height * ratio)
+    if (this.canvas.width !== pixelsWide) this.canvas.width = pixelsWide
+    if (this.canvas.height !== pixelsHigh) this.canvas.height = pixelsHigh
+    if (this.layout.width !== width || this.layout.height !== height || this.layout.playHeight !== playHeight) {
+      this.layout = sceneLayout(width, height, playHeight)
+      this.revision++
+    }
+    return this.layout
+  }
+
+  point(clientX: number, clientY: number) {
+    const { left, top } = this.canvas.getBoundingClientRect()
+    return logicalPoint(this.layout, clientX - left, clientY - top)
+  }
+
+  get imageRegion() {
+    const { left, top, scale, width, height } = this.layout
+    const xRatio = this.canvas.width / width
+    const yRatio = this.canvas.height / height
+    return { x: left * xRatio, y: top * yRatio, width: WIDTH * scale * xRatio, height: HEIGHT * scale * yRatio }
   }
 
   draw(game: Game, home = false, windTutorial = false) {
@@ -60,17 +74,29 @@ export class Scene {
       && (game.isEndless || game.isJourney) && world === change.from + 1
     const previousWorld = transition ? change.from : !game.isJourney && land?.zoneUp && resolving ? world - 1 : world
     const blend = transition ? smooth((game.time - change.at) / WORLD_BLEND_MS) : progress
+    const c = this.ctx
+    const { width, height, scale, left, top, playHeight } = this.layout
+    c.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0)
+    const cover = Math.max(width / WIDTH, height / HEIGHT)
+    c.save()
+    c.translate((width - WIDTH * cover) / 2, (height - HEIGHT * cover) / 2)
+    c.scale(cover, cover)
     this.drawBackground(previousWorld, world, blend)
-    const viewport = this.viewport
-    const edge = `${previousWorld}/${world}/${blend.toFixed(2)}/${home || phase === 'RESULT'}`
-    if (viewport && viewport.dataset.edge !== edge) {
-      viewport.dataset.edge = edge
-      const color = (index: 0 | 2) => blend >= 1 || previousWorld === world ? skyColors[world][index]
-        : `color-mix(in srgb, ${skyColors[world][index]} ${(blend * 100).toFixed(0)}%, ${skyColors[previousWorld][index]})`
-      viewport.style.setProperty('--sky-edge', color(0))
-      viewport.style.setProperty('--ground-edge', home || phase === 'RESULT' ? '#231e32' : color(2))
-    }
+    c.restore()
 
+    c.save()
+    c.beginPath()
+    c.rect(left, top, WIDTH * scale, Math.min(HEIGHT * scale, playHeight - top))
+    c.clip()
+    c.translate(left, top)
+    c.scale(scale, scale)
+    this.drawPlay(game, home, windTutorial, world, resolving, progress)
+    c.restore()
+  }
+
+  private drawPlay(game: Game, home: boolean, windTutorial: boolean, world: number, resolving: boolean, progress: number) {
+    const phase = game.scenePhase
+    const land = game.landing
     this.zoom = 1
     this.baseline = BASELINE
     this.cameraHeight = game.height - (resolving ? (game.top?.height ?? 0) * (1 - progress) : 0)
@@ -85,10 +111,11 @@ export class Scene {
 
     if (phase === 'GAME_OVER_ANIMATION' || phase === 'RESULT') {
       const t = phase === 'RESULT' || this.reduceMotion ? 1 : smooth(game.phaseTime / RESULT_CAMERA_MS)
-      const fit = Math.min(1, (RESULT_FLOOR - RESULT_TOP) / Math.max(1, game.height))
+      const floor = RESULT_FLOOR - this.layout.coveredBottom
+      const fit = Math.min(1, (floor - RESULT_TOP) / Math.max(1, game.height))
       this.zoom = 1 + (fit - 1) * t
       const startFloor = BASELINE + game.height
-      this.baseline = startFloor + (RESULT_FLOOR - startFloor) * t
+      this.baseline = startFloor + (floor - startFloor) * t
       this.cameraHeight = 0
     }
     const impact = land && land.grade !== 'FAIL' && phase !== 'RESULT' ? game.time - land.at : Infinity
@@ -219,7 +246,8 @@ export class Scene {
       else high = i
     }
 
-    const lod = Math.max(1, Math.floor(1.5 / (18 * this.zoom * this.ratio)))
+    const projectedPixels = this.layout.scale * this.canvas.height / this.layout.height
+    const lod = Math.max(1, Math.floor(1.5 / (18 * this.zoom * projectedPixels)))
     for (let i = low; i < tower.length; i += lod) {
       const block = tower[i]
       if (this.y(block.bottom) < -2) break
@@ -378,14 +406,20 @@ export class Scene {
 }
 
 export function responsiveScene(scene: Scene, stage: HTMLElement) {
+  const playArea = stage.parentElement!
+  const viewport = scene.canvas.parentElement!
   const resize = () => {
-    const root = stage.parentElement!
-    const scale = Math.min(root.clientWidth / WIDTH, root.clientHeight / HEIGHT)
+    const { width, height } = viewport.getBoundingClientRect()
+    if (width <= 0 || height <= 0) return
+    const { scale, left, top, coveredBottom } = scene.resize(width, height, playArea.getBoundingClientRect().height)
     stage.style.setProperty('--scale', String(scale))
-    scene.resize(scale)
+    stage.style.left = `${left}px`
+    stage.style.top = `${top}px`
+    stage.style.setProperty('--covered-bottom', `${coveredBottom}px`)
   }
   const observer = new ResizeObserver(resize)
-  observer.observe(stage.parentElement!)
+  observer.observe(viewport)
+  observer.observe(playArea)
   resize()
   return resize
 }

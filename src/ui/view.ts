@@ -6,7 +6,7 @@ import { PERFECT_BONUS, warningBand } from '../engine/pressure'
 import type { Preferences } from '../storage/preferences'
 
 export type Action = 'play' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' |
-  'share' | 'records' | 'tutorial' | 'music' | 'motion'
+  'share' | 'records' | 'windTutorial' | 'music' | 'motion'
 export type Volume = 'musicVolume' | 'effectsVolume'
 
 const button = (action: Action, style: string, label: string, id = '') =>
@@ -46,10 +46,10 @@ export class View {
 
   constructor(private readonly root: HTMLElement, handle: (action: Action) => void, setVolume?: (kind: Volume, value: number) => void) {
     root.innerHTML = `
-      <div class="viewport">
+      <div class="viewport" data-screen="home">
+       <canvas class="scene" aria-label="DROP 게임 영역"></canvas>
        <div class="play-area">
         <div class="stage">
-          <canvas class="scene" aria-label="DROP 게임 영역"></canvas>
           <section class="overlay home" id="home">
             <div class="home-top">${icon('settings', '설정', 'settings-mark')}</div>
             <div class="wordmark"><h1>DROP</h1><p>One Tap. One Block.</p></div>
@@ -104,7 +104,7 @@ export class View {
               ${toggleRow('sound', '효과음')}
               ${slider('effectsVolume', '효과음 음량')}
               <div class="settings-toggles">${toggleRow('motion', '모션 감소')}${toggleRow('vibration', '진동')}</div>
-              ${toggleRow('tutorial', '다음 플레이에서 조작 안내')}
+              ${toggleRow('windTutorial', '다음 바람 안내')}
               ${button('close', 'utility', '닫기')}
               <footer class="build-info" aria-label="앱 버전과 빌드"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
             </div>
@@ -194,12 +194,13 @@ export class View {
 
   update(game: Game, best: number, preferences: Preferences, reducedMotion: boolean, modalOpen = false) {
     const signature = [game.phase, game.score, game.session.seed, best, modalOpen, this.open, reducedMotion,
-      preferences.sound, preferences.music, preferences.vibration, preferences.tutorial, preferences.musicVolume, preferences.effectsVolume].join(',')
+      preferences.sound, preferences.music, preferences.vibration, preferences.windTutorial, preferences.musicVolume, preferences.effectsVolume].join(',')
     if (this.signature !== signature) {
       this.signature = signature
       this.home.hidden = game.phase !== 'HOME'
       this.result.hidden = game.phase !== 'RESULT'
       this.hud.hidden = !this.home.hidden || !this.result.hidden
+      this.viewport.dataset.screen = game.phase === 'HOME' ? 'home' : game.phase === 'RESULT' ? 'result' : 'game'
       this.paused.hidden = game.phase !== 'PAUSED'
       if (this.result.hidden) this.get('share-status').hidden = true
       this.stage.dataset.motion = reducedMotion ? 'reduce' : 'full'
@@ -221,7 +222,7 @@ export class View {
         if (!modalOpen) dialog?.querySelector('button')?.focus({ preventScroll: true })
       }
       if (this.open) {
-        for (const [id, value] of [['music', preferences.music], ['sound', preferences.sound], ['tutorial', preferences.tutorial],
+        for (const [id, value] of [['music', preferences.music], ['sound', preferences.sound], ['windTutorial', preferences.windTutorial],
           ['vibration', preferences.vibration], ['motion', reducedMotion]] as const) this.toggle(id, value)
         for (const [id, volume] of [['musicVolume', preferences.musicVolume ?? DEFAULT_MUSIC_VOLUME],
           ['effectsVolume', preferences.effectsVolume ?? DEFAULT_EFFECTS_VOLUME]] as const) {
