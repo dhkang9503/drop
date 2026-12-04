@@ -144,12 +144,19 @@ jobs:
           retention-days: 30
 
   android-smoke:
+    name: ${{ matrix.suite == 'offline' && 'android-smoke' || 'android-google' }}
     needs: build
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.verify_test_banner && '["offline","google"]' || '["offline"]') }}
+    env:
+      ANDROID_IMAGE: ${{ matrix.suite == 'google' && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -162,14 +169,14 @@ jobs:
           name: ${{ needs.build.outputs.artifact }}
           path: work/android-apk
       - name: Validate requested comparison run
-        if: github.event_name == 'workflow_dispatch' && inputs.previous_run_id != ''
+        if: matrix.suite == 'offline' && inputs.previous_run_id != ''
         env:
           PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
           SIGNING: ${{ needs.build.outputs.signing }}
         run: |
           [[ "$SIGNING" == fixed && "$PREVIOUS_RUN_ID" =~ ^[0-9]+$ && "$PREVIOUS_RUN_ID" != "$GITHUB_RUN_ID" ]]
       - uses: actions/download-artifact@v8
-        if: github.event_name == 'workflow_dispatch' && inputs.previous_run_id != ''
+        if: matrix.suite == 'offline' && inputs.previous_run_id != ''
         with:
           pattern: DROP-*-debug
           path: work/previous-android-apk
@@ -181,14 +188,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install Android SDK and emulator
-        env:
-          ANDROID_IMAGE: ${{ inputs.verify_test_banner && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
         run: bash scripts/android/ci-sdk.sh 'platform-tools' 'build-tools;35.0.0' 'emulator' "$ANDROID_IMAGE"
       - name: Start Android 16 emulator
         id: emulator
         env:
-          ANDROID_IMAGE: ${{ inputs.verify_test_banner && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
-          DROP_ANDROID_TEST_HEIGHT: ${{ inputs.capture_store_screens && '1920' || '2340' }}
+          DROP_ANDROID_TEST_HEIGHT: ${{ matrix.suite == 'offline' && inputs.capture_store_screens && '1920' || '2340' }}
         run: |
           set -euo pipefail
           mkdir -p work/android-smoke
@@ -218,6 +222,7 @@ jobs:
           done
           exit 1
       - name: Play, share and verify data across offline APK updates
+        if: matrix.suite == 'offline'
         env:
           PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
           DROP_CAPTURE_STORE_SCREENS: ${{ inputs.capture_store_screens }}
@@ -236,8 +241,10 @@ jobs:
           fi
           npx tsx scripts/android/smoke.ts "${candidate[0]}" work/android-smoke "${baseline[@]}"
       - name: Verify the Google test banner and native Mock Billing
-        if: ${{ !cancelled() && inputs.verify_test_banner }}
-        run: npx tsx scripts/android/monetization-smoke.ts work/android-apk/*.apk work/android-smoke
+        if: matrix.suite == 'google'
+        run: |
+          (cd work/android-apk && sha256sum -c SHA256SUMS)
+          npx tsx scripts/android/monetization-smoke.ts work/android-apk/*.apk work/android-smoke
       - name: Check DROP for crashes and ANRs
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         run: |
@@ -252,6 +259,6 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: DROP-Android-smoke-${{ github.run_id }}
+          name: ${{ matrix.suite == 'offline' && 'DROP-Android-smoke' || 'DROP-Android-google' }}-${{ github.run_id }}
           path: work/android-smoke/
           if-no-files-found: ignore
