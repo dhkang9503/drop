@@ -23,6 +23,36 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   }
 }
 
+test('keeps controls clear of a top safe inset while preserving touch geometry', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone-webkit', 'Use a tall iPhone WebKit profile with a simulated top safe inset')
+  await seedPlay(page)
+  await page.goto('/')
+  await page.addStyleTag({ content: '.viewport { --safe-top: 54px; --safe-bottom: 24px; }' })
+  const size = page.viewportSize()!
+  await page.setViewportSize({ ...size, height: size.height - 1 })
+  const stage = page.locator('.stage')
+  const settings = page.getByRole('button', { name: '설정' })
+  await expect.poll(async () => (await stage.boundingBox())!.y).toBeGreaterThanOrEqual(54)
+  expect((await settings.boundingBox())!.y).toBeGreaterThan(54)
+  const initialWidth = (await stage.boundingBox())!.width
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  const touch = await TouchGame.attach(page)
+  await expect.poll(async () => (await stage.boundingBox())!.y).toBeGreaterThanOrEqual(54)
+  expect((await stage.boundingBox())!.width).toBeCloseTo(initialWidth, 1)
+  await touch.swipe(35)
+  await expect.poll(() => touch.aimX(1)).toBeCloseTo(215, 0)
+  await touch.tap()
+  await touch.score(1)
+  const pause = page.getByRole('button', { name: '일시정지' })
+  expect((await pause.boundingBox())!.y).toBeGreaterThan(54)
+  await touch.aim(2, 300)
+  await touch.tap()
+  await expect(page.locator('#result-score')).toHaveText('1')
+  const controls = (await page.locator('.result-actions').boundingBox())!
+  const area = (await page.locator('.play-area').boundingBox())!
+  expect(controls.y + controls.height).toBeLessThan(area.y + area.height)
+})
+
 test('fills the viewport without shrinking the playfield for the isolated banner', async ({ page }, info) => {
   await seedPlay(page)
   await page.goto('/')
@@ -182,8 +212,13 @@ test('records a full play across midnight and opens the calendar from home', asy
   await expect(page.locator('#result-score')).toHaveText('4')
   await expect(page.locator('#result-label')).toHaveText('새 최고 기록')
   await screenshot(page, info, 'result')
-  const [image] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '공유', exact: true }).tap()])
+  await page.getByRole('button', { name: '공유', exact: true }).tap()
+  const share = page.getByRole('dialog', { name: '결과 공유' })
+  await expect(share.getByRole('textbox', { name: '게임 주소' })).toHaveValue('https://drop.dhkang9503.workers.dev/')
+  const [image] = await Promise.all([page.waitForEvent('download'), share.getByRole('button', { name: 'PNG 이미지 저장' }).tap()])
   expect(image.suggestedFilename()).toBe('DROP-4-blocks.png')
+  await share.getByRole('button', { name: '닫기', exact: true }).tap()
+  await expect(share).toBeHidden()
   await page.getByRole('button', { name: '다시 플레이' }).tap()
   await touch.score(0)
   await touch.place(1, 180)
@@ -209,6 +244,83 @@ test('records a full play across midnight and opens the calendar from home', asy
   await page.reload()
   await play()
   await touch.score(0)
+})
+
+test('hands the prepared PNG to native share once and gives a retry path for failures', async ({ page }, info) => {
+  test.skip(!['se-webkit', 's25-ultra-chromium'].includes(info.project.name), 'Exercise native sharing adapters in both browser engines')
+  await page.addInitScript(() => {
+    const state = {
+      calls: 0, activation: false, title: '', text: '', url: '', file: '', size: '',
+      clipboardDenied: false, copied: '', settle: (name: string): void => { throw new Error(name) },
+    }
+    Object.assign(window, { shareProbe: state })
+    Object.defineProperty(navigator, 'canShare', { value: () => true })
+    Object.defineProperty(navigator, 'share', { value: (data: ShareData) => {
+      state.calls++
+      state.activation = navigator.userActivation.isActive
+      state.title = data.title!
+      state.text = data.text!
+      state.url = data.url!
+      const file = data.files![0]
+      state.file = `${file.name} · ${file.type}`
+      void file.slice(16, 24).arrayBuffer().then(buffer => {
+        const size = new DataView(buffer)
+        state.size = `${size.getUint32(0)}×${size.getUint32(4)}`
+      })
+      return new Promise<void>((resolve, reject) => {
+        state.settle = name => name ? reject(new DOMException('', name)) : resolve()
+      })
+    } })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (value: string) => {
+      if (state.clipboardDenied) throw new DOMException('', 'NotAllowedError')
+      state.copied = value
+    } } })
+  })
+  await seedPlay(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  const touch = await TouchGame.attach(page)
+  const finishOne = async () => {
+    await touch.place(1, 170)
+    await touch.aim(2, 285)
+    await touch.tap()
+    await expect(page.locator('#result-score')).toHaveText('1')
+  }
+  await finishOne()
+  const share = page.getByRole('button', { name: '공유', exact: true })
+  const options = page.getByRole('dialog', { name: '결과 공유' })
+  const probe = await page.evaluateHandle(() => Reflect.get(window, 'shareProbe'))
+  await share.tap()
+  await expect.poll(() => probe.evaluate(state => state.size)).toBe('1080×1350')
+  await share.tap()
+  await expect.poll(() => probe.evaluate(state => ({ calls: state.calls, activation: state.activation,
+    title: state.title, text: state.text, url: state.url, file: state.file }))).toEqual({
+    calls: 1, activation: true, title: 'DROP', text: '1 BLOCKS · SUNSET', url: 'https://drop.dhkang9503.workers.dev/',
+    file: 'DROP-1-blocks.png · image/png',
+  })
+  await probe.evaluate(state => state.settle('AbortError'))
+  await expect(options).toBeHidden()
+  await share.tap()
+  await expect.poll(() => probe.evaluate(state => state.calls)).toBe(2)
+  await probe.evaluate(state => state.settle('NotAllowedError'))
+  await expect(options).toBeVisible()
+  await options.getByRole('button', { name: '링크 복사' }).tap()
+  await expect(options.getByRole('status')).toHaveText('게임 링크를 복사했어요.')
+  expect(await probe.evaluate(state => state.copied)).toBe('https://drop.dhkang9503.workers.dev/')
+  await probe.evaluate(state => { state.clipboardDenied = true })
+  await options.getByRole('button', { name: '링크 복사' }).tap()
+  await expect(options.getByRole('status')).toHaveText('주소를 길게 눌러 복사하세요.')
+  await expect(options.getByRole('textbox')).toBeFocused()
+  await options.getByRole('button', { name: '닫기', exact: true }).tap()
+  await expect(options).toBeHidden()
+  await page.getByRole('button', { name: '다시 플레이' }).tap()
+  await finishOne()
+  await expect(page.locator('#result-label')).toHaveText('완성된 탑')
+  await share.tap()
+  await expect.poll(() => probe.evaluate(state => state.calls)).toBe(3)
+  await probe.evaluate(state => state.settle(''))
+  await expect(options).toBeHidden()
+  await probe.dispose()
 })
 
 test('pause protects a live timer and a timeout drops exactly once', async ({ page }, info) => {

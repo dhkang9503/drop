@@ -20,6 +20,7 @@ button:active { transform: translateY(1px); }
 .viewport {
   position: relative;
   overflow: hidden;
+  --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --banner-space: calc(62px + var(--safe-bottom));
   background: linear-gradient(180deg, #2c2948 10%, #352b48 53%, #443c5a 92%);
@@ -60,6 +61,7 @@ button:active { transform: translateY(1px); }
   height: 640px;
   transform: scale(var(--scale, 1));
   transform-origin: top left;
+  scroll-padding-top: var(--safe-top);
   overflow: hidden;
   isolation: isolate;
   user-select: none;
@@ -87,7 +89,7 @@ button:active { transform: translateY(1px); }
 .wordmark { position: absolute; inset: 105px 0 auto; text-align: center; }
 .wordmark h1 { margin: 0; padding-right: .06em; color: var(--cream); font-size: 85px; line-height: .93; letter-spacing: -.105em; font-weight: 950; text-shadow: 0 3px 0 #845f7955, 0 12px 28px #32223855; }
 .wordmark p { margin: 15px 0 0; color: var(--cream); font-size: 9px; font-weight: 720; letter-spacing: .21em; text-transform: uppercase; }
-.home-actions { position: absolute; inset: auto 25px 20px; display: grid; gap: 10px; }
+.home-actions { position: absolute; inset: auto 25px calc(20px + var(--covered-bottom, 0px)); display: grid; gap: 10px; }
 .home-actions .play { min-height: 62px; font-size: 18px; letter-spacing: .17em; border-radius: 13px; }
 .home-records { min-height: 50px; font-size: 13px; letter-spacing: .015em; }
 .primary, .secondary, .utility {
@@ -194,7 +196,18 @@ button:active { transform: translateY(1px); }
 .stats dd { margin: 2px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; }
 .result-links { display: flex; gap: 8px; }
 .result-links .secondary { min-height: 50px; font-size: 13px; letter-spacing: .04em; }
-.share-status { position: absolute; width: 100%; top: -24px; text-align: center; font-size: 11px; color: var(--cream); text-shadow: 0 1px 5px #21162c; }
+#result-share:disabled { opacity: .62; cursor: default; }
+.share-card { width: min(310px, 100%); }
+.share-card button { min-height: 48px; }
+.share-link {
+  width: 100%; min-height: 44px; padding: 8px;
+  border: 1px solid #ffe7cc3a; border-radius: 8px;
+  background: #211b32a1; color: var(--cream);
+  font: 500 13px system-ui, sans-serif;
+  text-align: center; user-select: text; -webkit-user-select: text;
+}
+.share-status { margin: 0; color: var(--soft); font-size: 12px; }
+.share-status:empty { margin-bottom: -9px; }
 .hud-zone { color: var(--gold); font-size: 10px; font-weight: 780; letter-spacing: .09em; }
 .result-zone { text-align: center; color: var(--soft); font-size: 12px; letter-spacing: .13em; margin: 0; }
 .stage[data-motion="reduce"] *, .stage[data-motion="reduce"] *::before { animation: none !important; transition: none !important; }

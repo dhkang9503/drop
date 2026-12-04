@@ -5,11 +5,12 @@ import { ENDLESS_RULES } from './engine/rules'
 import { PointerInput } from './input/pointer'
 import { Scene, responsiveScene } from './render/scene'
 import { sceneryAt } from './render/scenery'
+import { resultImage } from './render/share-card'
 import { View, type Action } from './ui/view'
 import { Calendar } from './ui/calendar'
 import { mountTestBanner } from './ui/banner'
 import { Onboarding } from './ui/onboarding'
-import { downloadResult, resultImage } from './ui/share'
+import { copyShareLink, downloadResult, shareResult } from './ui/share'
 import { Recorder, type Replay } from './replay/replay'
 import { PreferenceStore } from './storage/preferences'
 import { Records, saveReplay } from './storage/records'
@@ -44,8 +45,9 @@ let warnedBand = 0
 let ended = true
 let replay: Replay | undefined
 let preparedImage: File | undefined
-let pendingImage: Promise<File | undefined> | undefined
+let imageRequested = false
 let sharing = false
+let newBest = false
 
 const input = new PointerInput(view.canvas, {
   canAim: () => game.phase === 'AIMING',
@@ -64,9 +66,10 @@ function synchronize(now: number) {
 function finish() {
   if (ended) return
   ended = true
-  const best = game.score > records.best
+  records.refresh()
+  newBest = game.score > records.best
   records.finish(game.score)
-  if (replay) saveReplay(driver, replay, best)
+  if (replay) saveReplay(driver, replay, newBest)
 }
 
 function start() {
@@ -89,7 +92,9 @@ function start() {
   previous = ''
   warnedBlock = warnedBand = 0
   ended = false
-  replay = preparedImage = pendingImage = undefined
+  replay = preparedImage = undefined
+  imageRequested = newBest = false
+  view.setShareReady(false)
   game.onAim = (x, at) => { onboarding.move(at); recorder.aim(x, at) }
   game.onDrop = (x, at, timing) => {
     input.reset()
@@ -115,32 +120,38 @@ function pause() {
 
 function prepareImage() {
   const captured = game
-  pendingImage = resultImage(view.canvas, scene.imageRegion, game.score, sceneryAt(game.score).label).then(file => {
-    if (game === captured) preparedImage = file
-    return file
-  }).catch(() => undefined)
+  imageRequested = true
+  void resultImage({ score: game.score, tower: game.tower, perfect: game.perfect, maxStreak: game.maxStreak, newBest })
+    .catch(() => undefined)
+    .then(file => {
+      if (game !== captured || game.phase !== 'RESULT') return
+      preparedImage = file
+      view.setShareReady(true)
+    })
 }
 
 async function share() {
-  if (sharing || game.phase !== 'RESULT') return
+  if (sharing || game.phase !== 'RESULT' || !view.shareReady) return
   sharing = true
   const result = game
   try {
-    const file = preparedImage ?? await pendingImage
+    const outcome = preparedImage ? await shareResult(preparedImage, game.score, sceneryAt(game.score).label) : 'fallback'
     if (game !== result || game.phase !== 'RESULT') return
-    if (!file) { view.toast('공유 이미지를 만들 수 없어요.'); return }
-    const text = `DROP · ${game.score} BLOCKS · ${sceneryAt(game.score).label}\n${location.origin}`
-    try {
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ title: 'DROP', text, files: [file] })
-        return
-      }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-    }
-    downloadResult(file)
-    if (game === result && game.phase === 'RESULT') view.toast('결과 이미지를 저장했어요.')
+    if (outcome === 'fallback') view.configureShare(true, Boolean(preparedImage))
   } finally { sharing = false }
+}
+
+async function copyLink() {
+  const result = game
+  try {
+    await copyShareLink()
+    if (game === result && view.sharingResult) view.shareStatus('게임 링크를 복사했어요.')
+  } catch {
+    if (game === result && view.sharingResult) {
+      view.shareStatus('주소를 길게 눌러 복사하세요.')
+      view.selectShareLink()
+    }
+  }
 }
 
 function action(value: Action) {
@@ -153,6 +164,8 @@ function action(value: Action) {
       input.reset()
       feedback.pause()
       game.home()
+      preparedImage = undefined
+      view.configureShare(false)
       banner(false)
       resizeScene()
       offlineUpdates?.check()
@@ -160,6 +173,16 @@ function action(value: Action) {
     case 'pause': pause(); break
     case 'resume': feedback.unlock(); since = performance.now(); game.resume(); break
     case 'share': void share(); break
+    case 'closeShare': view.configureShare(false); break
+    case 'saveImage':
+      if (preparedImage && view.sharingResult) {
+        try {
+          downloadResult(preparedImage)
+          view.shareStatus('PNG 이미지 저장을 요청했어요.')
+        } catch { view.shareStatus('이미지를 저장할 수 없어요.') }
+      }
+      break
+    case 'copyLink': if (view.sharingResult) void copyLink(); break
     case 'settings': view.configure(true); break
     case 'close': view.configure(false); break
     case 'sound':
@@ -205,13 +228,13 @@ function frame(now: number) {
     active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, windTutorial, scene.revision, view.canvas.width, view.canvas.height].join(',')
   if (signature !== previous) {
     scene.draw(game, phase === 'HOME', windTutorial)
-    if (phase === 'RESULT' && !pendingImage) prepareImage()
+    if (phase === 'RESULT' && !imageRequested) prepareImage()
     previous = signature
   }
   const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : sceneryAt(game.score).music
   feedback.atmosphere(musicZone)
   calendar.update(now)
-  view.update(game, records.best, settings, scene.reduceMotion, calendar.openNow)
+  view.update(game, records.best, settings, scene.reduceMotion, calendar.openNow, newBest)
   offlineUpdates?.apply()
   requestAnimationFrame(frame)
 }
