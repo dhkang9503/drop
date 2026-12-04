@@ -1,3 +1,4 @@
+import { blockUnit } from '../ui/messages'
 import { type Block, WIDTH, topOf } from '../engine/rules'
 import { SHARE_ADDRESS } from '../share-link'
 import { paintAtmospherics, paintBackground } from './background'
@@ -99,7 +100,7 @@ export function paintShareCard(c: CanvasRenderingContext2D, result: ShareResult)
   const score = String(result.score)
   text(c, score, INSET - 3, 106, 65, 900, CREAM, -2.1, 237)
   const units = INSET + Math.min(237, c.measureText(score).width) + 9
-  text(c, 'BLOCKS', units, 104, 13, 780, CREAM, 1.7)
+  text(c, blockUnit(result.score), units, 104, 13, 780, CREAM, 1.7)
   text(c, scenery.label, INSET, 129, 13, 760, GOLD, 1.8)
 
   c.fillStyle = '#ffe3c43a'

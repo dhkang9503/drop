@@ -1,3 +1,4 @@
+import { messages as m } from './messages'
 import type { Game } from '../engine/game'
 import { DEFAULT_EFFECTS_VOLUME, DEFAULT_MUSIC_VOLUME } from '../audio/sound'
 import { APP_VERSION, BUILD_ID } from '../build'
@@ -51,75 +52,75 @@ export class View {
   constructor(private readonly root: HTMLElement, handle: (action: Action) => void, setVolume?: (kind: Volume, value: number) => void) {
     root.innerHTML = `
       <div class="viewport" data-screen="home">
-       <canvas class="scene" aria-label="DROP 게임 영역"></canvas>
+       <canvas class="scene" aria-label="${m.gameArea}"></canvas>
        <div class="play-area">
         <div class="stage">
           <section class="overlay home" id="home">
-            <div class="home-top">${icon('settings', '설정', 'settings-mark')}</div>
+            <div class="home-top">${icon('settings', m.settings, 'settings-mark')}</div>
             <div class="wordmark"><h1>DROP</h1><p>One Tap. One Block.</p></div>
             <div class="home-actions">
               ${button('play', 'primary play', 'PLAY', 'play')}
-              ${button('records', 'utility home-records', '기록')}
+              ${button('records', 'utility home-records', m.records)}
             </div>
           </section>
-          <section class="overlay hud" id="hud" aria-label="플레이" hidden>
+          <section class="overlay hud" id="hud" aria-label="${m.playArea}" hidden>
             <div class="hud-world"><span class="hud-caption">BEST</span><output id="hud-best" class="hud-best">0</output><span id="hud-zone" class="hud-zone"></span></div>
-            <div class="hud-score"><output id="score" aria-label="현재 점수">0</output></div>
+            <div class="hud-score"><output id="score" aria-label="${m.score}">0</output></div>
             <div class="hud-timing">
-              <div id="aim-timer" class="aim-timer" role="progressbar" aria-label="조준 시간" hidden>
+              <div id="aim-timer" class="aim-timer" role="progressbar" aria-label="${m.aimTime}" hidden>
                 <div class="aim-track"><div class="aim-light"></div></div>
               </div>
               <span id="timer-bonus" class="timer-bonus" hidden>+1s</span>
             </div>
-            ${icon('pause', '일시정지', 'pause-mark', 'hud-pause')}
+            ${icon('pause', m.pause, 'pause-mark', 'hud-pause')}
             <div id="feedback" class="feedback" role="status" hidden>
               <span id="landing-grade"></span><span id="landing-combo" hidden></span>
             </div>
           </section>
           <section class="overlay result" id="result" aria-labelledby="result-score" hidden>
             <div class="result-title">
-              <span class="result-eyebrow" id="result-label">완성된 탑</span>
-              <h2 id="result-score" aria-label="최종 블록 수">0</h2>
+              <span class="result-eyebrow" id="result-label">${m.completedTower}</span>
+              <h2 id="result-score" aria-label="${m.finalScore}">0</h2>
               <p class="result-zone" id="result-zone"></p>
             </div>
             <div class="result-actions">
               <dl class="stats">
                 <div><dt>PERFECT</dt><dd id="result-perfect">0</dd></div>
-                <div><dt>최대 연속</dt><dd id="result-streak">0</dd></div>
+                <div><dt>${m.bestStreak}</dt><dd id="result-streak">0</dd></div>
               </dl>
-              ${button('restart', 'primary', '다시 플레이', 'result-restart')}
-              <div class="result-links">${button('share', 'secondary', '공유', 'result-share')}${button('home', 'secondary', '홈으로')}</div>
+              ${button('restart', 'primary', m.retry, 'result-restart')}
+              <div class="result-links">${button('share', 'secondary', m.share, 'result-share')}${button('home', 'secondary', m.home)}</div>
             </div>
           </section>
           <section class="modal" id="share-options" role="dialog" aria-modal="true" aria-labelledby="share-title" hidden>
             <div class="card share-card">
-              <h2 id="share-title">결과 공유</h2>
-              ${button('saveImage', 'primary', 'PNG 이미지 저장', 'save-image')}
-              <input id="share-link" class="share-link" type="text" aria-label="게임 주소" readonly>
-              ${button('copyLink', 'secondary', '링크 복사')}
+              <h2 id="share-title">${m.shareTitle}</h2>
+              ${button('saveImage', 'primary', m.saveImage, 'save-image')}
+              <input id="share-link" class="share-link" type="text" aria-label="${m.address}" readonly>
+              ${button('copyLink', 'secondary', m.copyLink)}
               <p id="share-status" class="share-status" role="status"></p>
-              ${button('closeShare', 'utility', '닫기')}
+              ${button('closeShare', 'utility', m.close)}
             </div>
           </section>
           <section class="modal" id="paused" role="dialog" aria-modal="true" aria-labelledby="paused-title" hidden>
             <div class="card">
-              <h2 id="paused-title">일시정지</h2>
-              ${button('resume', 'primary', '계속하기')}
-              ${button('restart', 'secondary', '다시 시작', 'pause-restart')}
-              ${button('home', 'utility', '홈으로')}
+              <h2 id="paused-title">${m.pause}</h2>
+              ${button('resume', 'primary', m.resume)}
+              ${button('restart', 'secondary', m.restart, 'pause-restart')}
+              ${button('home', 'utility', m.home)}
             </div>
           </section>
           <section class="modal" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
             <div class="card settings-card">
-              <h2 id="settings-title">설정</h2>
-              ${toggleRow('music', '배경음악')}
-              ${slider('musicVolume', '음악 음량')}
-              ${toggleRow('sound', '효과음')}
-              ${slider('effectsVolume', '효과음 음량')}
-              <div class="settings-toggles">${toggleRow('motion', '모션 감소')}${toggleRow('vibration', '진동')}</div>
-              ${toggleRow('windTutorial', '다음 바람 안내')}
-              ${button('close', 'utility', '닫기')}
-              <footer class="build-info" aria-label="앱 버전과 빌드"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
+              <h2 id="settings-title">${m.settings}</h2>
+              ${toggleRow('music', m.music)}
+              ${slider('musicVolume', m.musicVolume)}
+              ${toggleRow('sound', m.sound)}
+              ${slider('effectsVolume', m.effectsVolume)}
+              <div class="settings-toggles">${toggleRow('motion', m.reduceMotion)}${toggleRow('vibration', m.vibration)}</div>
+              ${toggleRow('windTutorial', m.windTutorial)}
+              ${button('close', 'utility', m.close)}
+              <footer class="build-info" aria-label="${m.buildInfo}"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
             </div>
           </section>
         </div>
@@ -213,7 +214,7 @@ export class View {
     this.shareOpen = open
     if (open) {
       this.get('save-image').hidden = !hasFile
-      this.shareStatus(hasFile ? '' : '이미지를 만들 수 없어요. 링크를 복사할 수 있어요.')
+      this.shareStatus(hasFile ? '' : m.imageError)
     } else requestAnimationFrame(() => {
       if (!this.result.hidden) this.shareButton.focus({ preventScroll: true })
     })
@@ -245,7 +246,7 @@ export class View {
       this.text('score', String(game.score))
       if (!this.result.hidden) {
         this.text('result-score', String(game.score))
-        this.text('result-label', newBest ? '새 최고 기록' : '완성된 탑')
+        this.text('result-label', newBest ? m.newBest : m.completedTower)
         this.text('result-zone', scenery.label)
         this.text('result-perfect', String(game.perfect))
         this.text('result-streak', String(game.maxStreak))
@@ -314,7 +315,7 @@ export class View {
       this.timerMax = timer.limit
       this.timer.setAttribute('aria-valuemax', String(timer.limit))
       this.timer.setAttribute('aria-valuenow', String(Math.round(timer.remaining)))
-      this.timer.setAttribute('aria-valuetext', timer.grace ? '조준 준비' : `${seconds}초 남음`)
+      this.timer.setAttribute('aria-valuetext', timer.grace ? m.aimReady : m.timeLeft(seconds))
     }
   }
 

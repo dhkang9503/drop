@@ -22,9 +22,12 @@
     "stress": "node --expose-gc --import tsx scripts/stress.ts",
     "sim:v2": "tsx scripts/sim-v2.ts",
     "sim:endless": "tsx scripts/sim-endless.ts",
-    "sim:v7": "tsx scripts/sim-endless.ts --v7"
+    "sim:v7": "tsx scripts/sim-endless.ts --v7",
+    "build:android": "vite build --mode android --outDir dist-android",
+    "android:sync": "npm run build:android && cap sync android"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.3",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
@@ -35,5 +38,15 @@
     "vite": "^7.3.8",
     "vitest": "^4.1.12",
     "wrangler": "^4.170.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/clipboard": "8.0.1",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/filesystem": "8.1.6",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/preferences": "8.0.1",
+    "@capacitor/share": "8.0.3"
   }
 }

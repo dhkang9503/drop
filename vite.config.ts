@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
+import androidRelease from './android-release.json'
 
 function offlineApp(): Plugin {
   return {
@@ -32,10 +33,10 @@ function releaseBuild() {
   catch { return 'local' }
 }
 
-export default defineConfig({
-  plugins: [offlineApp()],
-  define: { __DROP_VERSION__: JSON.stringify(packageVersion), __DROP_BUILD__: JSON.stringify(releaseBuild()) },
+export default defineConfig(({ mode }) => ({
+  plugins: mode === 'android' ? [{ name: 'drop-android-language', transformIndexHtml: html => html.replace('lang="ko"', 'lang="en"') }] : [offlineApp()],
+  define: { __DROP_VERSION__: JSON.stringify(mode === 'android' ? androidRelease.version : packageVersion), __DROP_BUILD__: JSON.stringify(releaseBuild()) },
   server: {
     watch: { ignored: ['**/work/**', '**/playwright-report/**', '**/test-results/**', '**/output/**'] },
   },
-})
+}))

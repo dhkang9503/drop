@@ -164,7 +164,9 @@ export class Feedback {
   private context?: AudioContext
   private mix?: SoundMix
   private shown?: Block
-  constructor(readonly settings: Settings, private readonly musicEnabled = () => false) {}
+  constructor(readonly settings: Settings, private readonly musicEnabled = () => false,
+    private readonly landingHaptic: (grade: Grade) => void = (grade: Grade) => navigator.vibrate?.(grade === 'FAIL' ? 29 : grade === 'PERFECT' ? 19 : 9),
+    private readonly stopHaptics: () => void = () => navigator.vibrate?.(0)) {}
 
   unlock() {
     if (!this.settings.sound && !this.musicEnabled()) return
@@ -181,9 +183,7 @@ export class Feedback {
 
   play(grade: Grade, streak: number, accent?: Accent) {
     if (this.settings.sound && this.context?.state === 'running') this.mix?.land(grade, streak, this.context.currentTime, accent)
-    if (this.settings.vibration && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(grade === 'FAIL' ? 29 : grade === 'PERFECT' ? 19 : 9)
-    }
+    if (this.settings.vibration) this.landingHaptic(grade)
   }
 
   warn(band: 1 | 2) {
@@ -216,6 +216,6 @@ export class Feedback {
       this.mix?.score.stop(this.context.currentTime)
       void this.context.suspend().catch(() => undefined)
     }
-    if (this.settings.vibration) navigator.vibrate?.(0)
+    if (this.settings.vibration) this.stopHaptics()
   }
 }
