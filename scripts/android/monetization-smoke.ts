@@ -49,12 +49,15 @@ async function verifyBanner() {
 
   const stage = (await page.locator('.stage').boundingBox())!
   const ratio = await page.evaluate(() => devicePixelRatio)
-  shell('input', 'tap', String(Math.round((stage.x + stage.width / 2) * ratio)),
-    String(Math.round((stage.y + stage.height * .51) * ratio)))
+  const x = (fraction: number) => String(Math.round((stage.x + stage.width * fraction) * ratio))
+  const y = String(Math.round((stage.y + stage.height * .51) * ratio))
+  shell('input', 'tap', x(.5), y)
   await expect(page.locator('#score')).toHaveText('1')
   await expect(page.locator('#aim-timer')).toBeVisible()
+  // A full-width swipe reaches the right boundary from any valid second-block spawn.
+  shell('input', 'swipe', x(.08), y, x(.92), y, '150')
   writeFileSync(`${output}/native-test-banner.png`, adb('exec-out', 'screencap', '-p'))
-  // Let the live aiming timer expire so the result transition is independent of the next spawn.
+  // The live timer drops the off-center block and takes the normal path into results.
   await expect(page.locator('#result')).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('#result-score')).toHaveText('1')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
