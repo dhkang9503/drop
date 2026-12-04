@@ -303,7 +303,11 @@ try {
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Share result' })).toBeHidden()
   await expect.poll(() => shell('run-as', pkg, 'find', 'cache/drop-share', '-name', 'DROP-10-blocks.png')).toBe('')
+  // The cancelled share can clear its cache before DROP's window can receive touch again.
+  await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
+    undefined, { timeout: appTimeout })
   await tap(page, page.getByRole('button', { name: 'Home', exact: true }))
+  await expect(page.getByRole('button', { name: 'PLAY', exact: true })).toBeVisible()
   await verifyRecord(page)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeHidden()
