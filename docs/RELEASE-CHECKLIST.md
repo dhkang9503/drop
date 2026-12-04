@@ -11,9 +11,9 @@
 | Android PR #16 | 완료 | Android 및 웹 CI를 통과하고 `6517c01589c04e64c9ef82a036b80c1c30ecd274`로 병합했다. 빠른 화면 잠금에서도 게임과 타이머가 일시정지되도록 화면 꺼짐 이벤트를 처리한다. |
 | 고정 QA APK 업데이트 | 완료 | API 36 에뮬레이터에서 서로 다른 CI 실행의 v0.11.0 (1100)에서 v0.12.0 (1200)으로 앱 삭제 없이 업데이트했다. 최고 기록, 일별 기록, 설정과 캐릭터 쿨다운을 확인했다. [교차 업데이트 검사](https://github.com/dhkang9503/drop/actions/runs/47355323319) |
 | 0.12의 QA APK, 그래픽과 등록 문구 | 완료 | QA APK는 파일 체크섬과 서명을 확인한다. [영어·한국어 등록 문구](play-store/LISTING.md)와 [그래픽](play-store/images)을 함께 사용한다. |
-| Play 업로드 서명·AdMob 설정 | 설정 등록 | `play-upload`에 업로드 키·지문·광고 ID를 등록했다. `DROP Play Bundle`의 `preflight`로 실제 서명과 두 광고 ID를 검사한다. |
+| Play 업로드 서명·AdMob 설정 | 완료 | `play-upload`에서 실제 업로드 키로 인증서 요청을 서명해 검증했다. 업로드 인증서의 SHA-256은 등록한 지문과 일치했고 QA 인증서와 달랐다. 두 광고 ID는 제공받은 값 및 공개 게시자 레코드와 일치했다. [등록 설정 검사](https://github.com/dhkang9503/drop/actions/runs/47365158979) |
 | Google 계정 확인·Play Billing 공개 키 | PM 설정 필요 | Play Console과 AdMob 본인 인증 심사 이후 정식 패키지로 앱을 만들고 Play RSA 공개 키를 등록한다. |
-| 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. 저장소에 설치된 실제 설정으로 빌드한 AAB는 별도 결과다. |
+| 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. v0.12.1 출시용 AAB에는 Play Billing 공개 키 등록이 필요하다. |
 | 공식 사이트·법적 문서·지원 | 완료 | 앱 소개, 지원, 영·한 개인정보 처리방침과 이용약관을 준비했다. Android 설정에서 공식 URL을 외부 브라우저로 연다. |
 | app-ads.txt와 Search Console | PM 확인 필요 | 실제 게시자 레코드를 제공한다. AdMob 스니펫 대조와 크롤링 상태 확인, Search Console의 실제 인증 파일 발급은 계정에서 진행한다. |
 | AdMob 배너, UMP, Google Play 구매·복원·환불 | 실제 계정 테스트 필요 | 테스트 기기와 라이선스 테스터를 등록하고 아래 시나리오를 검증한다. |
