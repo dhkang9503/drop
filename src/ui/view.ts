@@ -123,8 +123,32 @@ export class View {
     this.feedback = this.get('feedback')
     this.grade = this.get('landing-grade')
     this.combo = this.get('landing-combo')
+    const controlFrom = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>('button[data-action]') : null
+    let touch: { id: number; button: HTMLButtonElement; x: number; y: number } | undefined
+    let handled: { button: HTMLButtonElement; at: number } | undefined
+    root.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'touch') return
+      const button = controlFrom(event.target)
+      touch = button && !button.disabled && event.isPrimary
+        ? { id: event.pointerId, button, x: event.clientX, y: event.clientY } : undefined
+    })
+    root.addEventListener('pointermove', event => {
+      if (touch?.id === event.pointerId && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) >= 8) touch = undefined
+    })
+    root.addEventListener('pointercancel', event => { if (touch?.id === event.pointerId) touch = undefined })
+    root.addEventListener('pointerup', event => {
+      if (touch?.id !== event.pointerId) return
+      const { button, x, y } = touch
+      touch = undefined
+      const hit = controlFrom(document.elementFromPoint(event.clientX, event.clientY))
+      if (hit !== button || Math.hypot(event.clientX - x, event.clientY - y) >= 8) return
+      // A touch release can reach the control even when the browser suppresses its compatibility click.
+      handled = { button, at: event.timeStamp }
+      handle(button.dataset.action as Action)
+    })
     root.addEventListener('click', event => {
-      const control = (event.target as Element).closest<HTMLButtonElement>('button[data-action]')
+      const control = controlFrom(event.target)
+      if (event.detail && handled?.button === control && event.timeStamp - handled.at < 700) return
       if (control) handle(control.dataset.action as Action)
     })
     root.addEventListener('input', event => {

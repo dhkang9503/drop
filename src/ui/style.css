@@ -12,7 +12,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; overscroll-behavior: none; }
-button { font: inherit; cursor: pointer; }
+button { font: inherit; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 2px solid #fff3ce; outline-offset: 4px; }
 button:active { transform: translateY(1px); }
 [hidden] { display: none !important; }
@@ -35,7 +35,6 @@ button:active { transform: translateY(1px); }
   isolation: isolate;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
   -webkit-tap-highlight-color: transparent;
   background: #25243d;
   box-shadow: 0 0 72px 4px #1512264d;

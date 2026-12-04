@@ -40,6 +40,7 @@ test('records a full play across midnight and opens the calendar from home', asy
   const touch = await TouchGame.attach(page)
   await touch.score(0)
   await touch.place(1, 180)
+  expect(await page.evaluate(() => localStorage.getItem('drop.records.v5'))).toBeNull()
   await quit()
 
   await play()
@@ -109,6 +110,12 @@ test('pause protects a live timer and a timeout drops exactly once', async ({ pa
   })
   await page.bringToFront()
   await page.waitForFunction(() => !document.hidden && document.hasFocus())
+  if (info.project.name === 'galaxy-chromium') await page.evaluate(() => {
+    // Some Chromium touch sequences deliver pointerup without a compatibility click.
+    document.addEventListener('click', event => {
+      if ((event.target as Element).closest('[data-action="resume"]')) event.stopImmediatePropagation()
+    }, true)
+  })
   await pause.getByRole('button', { name: '계속하기' }).tap()
   await expect(pause).toBeHidden()
   await page.waitForFunction(() => document.querySelector('#aim-timer')?.getAttribute('data-band') === 'spent', undefined, { timeout: 9000 })
