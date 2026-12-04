@@ -104,7 +104,10 @@ async function open() {
   const start = performance.now()
   const launch = shell('am', 'start', '-W', '-n', component)
   expect(launch).toMatch(/Status:\s*ok/i)
-  const embedded = await device.webView({ pkg })
+  const pid = shell('pidof', pkg).split(/\s+/)[0]
+  expect(pid).toMatch(/^\d+$/)
+  // The package selector can momentarily return the old target after reinstall.
+  const embedded = await device.webView({ socketName: `webview_devtools_remote_${pid}` })
   const page = await embedded.page()
   await page.getByRole('button', { name: 'PLAY', exact: true }).waitFor({ timeout: appTimeout })
   return { page, shellLaunchMs: Number(launch.match(/TotalTime:\s*(\d+)/)?.[1] ?? 0), readyMs: Math.round(performance.now() - start) }
@@ -244,8 +247,10 @@ try {
   await expect.poll(() => shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')
     .replaceAll('&quot;', '"').replaceAll('\\"', '"')).toContain('"vibration":false')
 
+  const persisted = shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')
   shell('am', 'force-stop', pkg)
   expect(adb('install', '-r', apk).toString()).toContain('Success')
+  expect(shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')).toBe(persisted)
   const { page: restarted } = await open()
   await verifyRecord(restarted)
   shell('input', 'keyevent', '4')
