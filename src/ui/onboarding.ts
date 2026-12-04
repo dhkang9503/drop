@@ -1,3 +1,4 @@
+import { messages as m } from './messages'
 import type { Game } from '../engine/game'
 import { WIDTH } from '../engine/rules'
 import { aimingCenterY } from '../render/scene'
@@ -45,8 +46,8 @@ export class Onboarding {
     this.arrows.toggleAttribute('hidden', !(gesture && (!moved || leaving)))
     this.arrows.toggleAttribute('data-leaving', leaving)
     this.finger.toggleAttribute('hidden', !(gesture && moved))
-    const message = gesture ? moved ? '탭해서 떨어뜨리세요' : '밀어서 움직이세요'
-      : announceWind ? '낙하 중 바람 방향으로 밀려요' : ''
+    const message = gesture ? moved ? m.drop : m.swipe
+      : announceWind ? m.wind : ''
     this.message.toggleAttribute('hidden', !message)
     if (this.message.textContent !== message) this.message.textContent = message
     if (gesture && block) {

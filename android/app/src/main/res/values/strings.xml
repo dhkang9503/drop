@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DROP</string>
+    <string name="title_activity_main">DROP</string>
+    <string name="package_name">com.dhkang9503.drop</string>
+    <string name="custom_url_scheme">com.dhkang9503.drop</string>
+</resources>

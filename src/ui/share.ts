@@ -1,9 +1,10 @@
+import { blockUnit } from './messages'
 import { SHARE_URL } from '../share-link'
 
 export async function shareResult(file: File, score: number, scenery: string) {
   try {
     if (!navigator.share || !navigator.canShare?.({ files: [file] })) return 'fallback'
-    await navigator.share({ title: 'DROP', text: `${score} BLOCKS · ${scenery}`, url: SHARE_URL, files: [file] })
+    await navigator.share({ title: 'DROP', text: `${score} ${blockUnit(score)} · ${scenery}`, url: SHARE_URL, files: [file] })
     return 'shared'
   } catch (error) {
     return error instanceof Error && error.name === 'AbortError' ? 'cancelled' : 'fallback'

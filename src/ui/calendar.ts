@@ -1,3 +1,4 @@
+import { messages as m } from './messages'
 import { sceneryAt } from '../render/scenery'
 import { localDay, type Records } from '../storage/records'
 
@@ -38,11 +39,11 @@ export class Calendar {
     this.panel.setAttribute('aria-modal', 'true')
     this.panel.setAttribute('aria-labelledby', 'records-heading')
     this.panel.innerHTML = `<div class="card record-card">
-      <header><h2 id="records-heading">기록</h2><button type="button" class="icon" data-month="close" aria-label="기록 닫기">×</button></header>
-      <dl class="record-summary"><div><dt>전체 최고</dt><dd id="all-best"></dd></div><div><dt>월간 최고</dt><dd id="month-best"></dd></div></dl>
-      <div class="month-header"><button type="button" class="utility" data-month="prev" aria-label="이전 달">‹</button>
-        <h3 id="calendar-month" aria-live="polite"></h3><button type="button" class="utility" data-month="next" aria-label="다음 달">›</button></div>
-      <div class="weekday-row" aria-hidden="true">${['일', '월', '화', '수', '목', '금', '토'].map(day => `<span>${day}</span>`).join('')}</div>
+      <header><h2 id="records-heading">${m.records}</h2><button type="button" class="icon" data-month="close" aria-label="${m.closeRecords}">×</button></header>
+      <dl class="record-summary"><div><dt>${m.allTimeBest}</dt><dd id="all-best"></dd></div><div><dt>${m.monthlyBest}</dt><dd id="month-best"></dd></div></dl>
+      <div class="month-header"><button type="button" class="utility" data-month="prev" aria-label="${m.prevMonth}">‹</button>
+        <h3 id="calendar-month" aria-live="polite"></h3><button type="button" class="utility" data-month="next" aria-label="${m.nextMonth}">›</button></div>
+      <div class="weekday-row" aria-hidden="true">${m.weekdays.map(day => `<span>${day}</span>`).join('')}</div>
       <ol class="month-grid" aria-labelledby="calendar-month"></ol>
     </div>`
     this.grid = this.panel.querySelector('.month-grid')!
@@ -101,8 +102,7 @@ export class Calendar {
     this.day = today
     const current = today.slice(0, 7)
     if (this.month > current) this.month = current
-    const [year, month] = this.month.split('-')
-    this.title.textContent = `${year}년 ${Number(month)}월`
+    this.title.textContent = m.monthLabel(monthStart(this.month))
     this.next.disabled = this.month >= current
     this.previous.disabled = this.month <= '0001-01'
     this.panel.querySelector('#all-best')!.textContent = this.records.hasRecords ? String(this.records.best) : '—'
@@ -127,7 +127,7 @@ export class Calendar {
         score.textContent = String(entry.score)
         cell.style.setProperty('--day-color', scenery.tile)
         cell.title = `${scenery.label} · ${entry.score}`
-        cell.setAttribute('aria-label', `${day} · ${entry.score}층 · ${scenery.label}`)
+        cell.setAttribute('aria-label', m.recordLabel(day, entry.score, scenery.label))
         cell.append(score)
       } else cell.setAttribute('aria-label', day)
       if (day === today) cell.setAttribute('aria-current', 'date')

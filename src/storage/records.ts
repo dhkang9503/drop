@@ -2,7 +2,7 @@ import { ENDLESS_VERSION, FIRST_ENDLESS_VERSION, endlessBand, isEndlessVersion, 
 import type { Replay } from '../replay/replay'
 
 type Driver = Pick<Storage, 'getItem' | 'setItem'>
-type RecordDriver = Driver & Pick<Storage, 'key' | 'length' | 'removeItem'>
+export type RecordDriver = Driver & Pick<Storage, 'key' | 'length' | 'removeItem'>
 const EARLIER_RECORDS_KEY = 'drop.records.v5'
 export const RECORDS_KEY = 'drop.records.v6'
 export const PREFERENCES_KEY = 'drop.preferences.v5'

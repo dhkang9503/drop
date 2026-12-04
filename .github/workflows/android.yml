@@ -1,0 +1,136 @@
+name: DROP Android
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'scripts/android/**'
+      - 'tests/unit/**'
+      - 'index.html'
+      - 'android-release.json'
+      - 'capacitor.config.ts'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drop-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: npm ci
+      - run: npm run lint && npm run typecheck && npm test
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - run: npm run android:sync
+      - name: Assemble test APK
+        working-directory: android
+        env:
+          DROP_ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.DROP_ANDROID_DEBUG_KEYSTORE_B64 }}
+          DROP_ANDROID_DEBUG_STORE_PASSWORD: ${{ secrets.DROP_ANDROID_DEBUG_STORE_PASSWORD }}
+          DROP_ANDROID_DEBUG_KEY_ALIAS: ${{ secrets.DROP_ANDROID_DEBUG_KEY_ALIAS }}
+          DROP_ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.DROP_ANDROID_DEBUG_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$DROP_ANDROID_DEBUG_KEYSTORE_B64" ]]; then
+            : "${DROP_ANDROID_DEBUG_STORE_PASSWORD:?Missing test store password}"
+            : "${DROP_ANDROID_DEBUG_KEY_ALIAS:?Missing test alias}"
+            : "${DROP_ANDROID_DEBUG_KEY_PASSWORD:?Missing test key password}"
+            umask 077
+            export DROP_ANDROID_DEBUG_KEYSTORE="$RUNNER_TEMP/drop-test.keystore"
+            trap 'rm -f "$DROP_ANDROID_DEBUG_KEYSTORE"' EXIT
+            printf '%s' "$DROP_ANDROID_DEBUG_KEYSTORE_B64" | base64 --decode > "$DROP_ANDROID_DEBUG_KEYSTORE"
+          else
+            echo "::notice::This APK uses a runner debug key. Reinstalling over APKs from other runs requires a configured test key."
+          fi
+          ./gradlew --version
+          ./gradlew --no-daemon assembleDebug
+      - name: Verify package and prepare artifact
+        id: package
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          version=$(node -p 'require("./android-release.json").version')
+          artifact="DROP-$version-${GITHUB_SHA:0:7}-debug"
+          mkdir -p work/android-apk
+          apk="work/android-apk/$artifact.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > work/android-apk/signature.txt
+          "$tools/aapt" dump badging "$apk" > work/android-apk/package.txt
+          "$tools/aapt" dump permissions "$apk" >> work/android-apk/package.txt
+          grep -F "package: name='com.dhkang9503.drop.debug'" work/android-apk/package.txt
+          grep -F "versionName='$version'" work/android-apk/package.txt
+          grep -F "sdkVersion:'24'" work/android-apk/package.txt
+          grep -F "targetSdkVersion:'36'" work/android-apk/package.txt
+          unzip -p "$apk" assets/public/index.html | grep -F 'lang="en"'
+          unzip -Z1 "$apk" > work/android-apk/entries.txt
+          if grep -Eq 'assets/public/sw\.js$|android\.permission\.(INTERNET|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_[A-Z_]*LOCATION|READ_CONTACTS)' work/android-apk/{entries,package}.txt; then
+            exit 1
+          fi
+          rm work/android-apk/entries.txt
+          (cd work/android-apk && sha256sum "$artifact.apk" > SHA256SUMS)
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: work/android-apk/
+          if-no-files-found: error
+          retention-days: 30
+
+  android-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: work/android-apk
+      - name: Start Android 16 emulator
+        run: |
+          set -euo pipefail
+          mkdir -p work/android-smoke
+          sudo chmod a+rw /dev/kvm
+          sdkmanager emulator 'system-images;android-36;google_apis;x86_64'
+          echo no | avdmanager create avd --name drop-ci --package 'system-images;android-36;google_apis;x86_64' --force
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd drop-ci -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > work/android-smoke/emulator.log 2>&1 &
+          timeout 420 adb wait-for-device
+          timeout 420 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -qx 1; do sleep 3; done'
+      - name: Play, share and reinstall offline on Android
+        run: npx tsx scripts/android/smoke.ts work/android-apk/*.apk work/android-smoke
+      - name: Collect Android log
+        if: always()
+        run: adb logcat -d -t 2500 > work/android-smoke/logcat.txt || true
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: DROP-Android-smoke-${{ github.run_id }}
+          path: work/android-smoke/
+          if-no-files-found: ignore

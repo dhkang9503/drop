@@ -295,7 +295,7 @@ test('hands the prepared PNG to native share once and gives a retry path for fai
   await share.tap()
   await expect.poll(() => probe.evaluate(state => ({ calls: state.calls, activation: state.activation,
     title: state.title, text: state.text, url: state.url, file: state.file }))).toEqual({
-    calls: 1, activation: true, title: 'DROP', text: '1 BLOCKS · SUNSET', url: 'https://drop.dhkang9503.workers.dev/',
+    calls: 1, activation: true, title: 'DROP', text: '1 BLOCK · SUNSET', url: 'https://drop.dhkang9503.workers.dev/',
     file: 'DROP-1-blocks.png · image/png',
   })
   await probe.evaluate(state => state.settle('AbortError'))
