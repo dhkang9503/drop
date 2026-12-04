@@ -59,16 +59,18 @@ async function verifyBanner() {
   await expect(adSpace).toBeHidden()
 
   // Let the native SDK load with the home screen and first-play grace running
-  // normally. Only stop the WebView clock when measuring gesture timing.
+  // normally. Let the home animation settle onto the test clock before PLAY
+  // resets the game time, without reloading the Capacitor bridge.
   await page.clock.install()
-  await page.reload()
-  await waitForHome(page)
+  await page.evaluate(() => new Promise<void>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  }))
   await tapUntilShown(page, play(page), adSpace)
   const timer = page.locator('#aim-timer')
   await expect(timer).toHaveAttribute('aria-valuetext', 'Ready to aim')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '', { timeout: 90_000 })
   await expect(page.locator('#score')).toHaveText('0')
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 30_000)
 
   const stage = (await page.locator('.stage').boundingBox())!
   const slot = (await adSpace.boundingBox())!
@@ -118,6 +120,8 @@ async function verifyMockPurchase() {
 }
 
 try {
+  shell('input', 'keyevent', '82')
+  shell('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed')
   shell('cmd', 'connectivity', 'airplane-mode', 'disable')
   shell('svc', 'wifi', 'enable')
   await expect.poll(() => shell('dumpsys', 'connectivity').match(/Active default network: (\d+)/)?.[1], {
@@ -128,7 +132,12 @@ try {
   const errors: unknown[] = []
   for (const verify of [verifyBanner, verifyMockPurchase]) {
     try { await verify() }
-    catch (error) { errors.push(error); console.error(error) }
+    catch (error) {
+      errors.push(error)
+      console.error(error)
+      try { writeFileSync(`${output}/${verify.name}-failure.png`, adb('exec-out', 'screencap', '-p')) }
+      catch { /* Keep the failed assertion even when the emulator cannot take a screenshot. */ }
+    }
   }
   if (errors.length) throw new AggregateError(errors, 'Native monetization smoke checks failed')
 } finally { await device.close() }
