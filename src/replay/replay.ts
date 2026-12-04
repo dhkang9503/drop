@@ -1,7 +1,7 @@
 import { Game, type Session } from '../engine/game'
 import { JOURNEY_LENGTH, JOURNEY_RULES, JOURNEY_VERSION, STAGE_CLEAR_MS, STAGE_SIZE, type Choice } from '../engine/journey'
 import { CLOCK_EPSILON, PRESSURE_RULES, PRESSURE_VERSION, validPressure, type DropTiming } from '../engine/pressure'
-import { ENDLESS_RULES, ENDLESS_VERSION, RULE_VERSION, V1_RULES, WIDTH, type RuleVersion } from '../engine/rules'
+import { ENDLESS_RULES, ENDLESS_VERSION, FIRST_ENDLESS_RULES, FIRST_ENDLESS_VERSION, isEndlessVersion, RULE_VERSION, V1_RULES, WIDTH, type RuleVersion } from '../engine/rules'
 
 export type Move = { x: number; at: number }
 export type Drop = Move & { moves: Move[]; timing?: DropTiming }
@@ -71,9 +71,9 @@ export class Playback {
 
   constructor(readonly replay: Replay, private readonly liveAimAt?: number) {
     if (replay.version !== PRESSURE_VERSION && (replay.version === JOURNEY_VERSION) !== (replay.session.mode === 'journey')) throw new Error('Replay mode and rules mismatch')
-    if (replay.version === ENDLESS_VERSION && replay.session.mode !== 'normal') throw new Error('Replay mode and rules mismatch')
-    if (![1, RULE_VERSION, JOURNEY_VERSION, PRESSURE_VERSION, ENDLESS_VERSION].includes(replay.version)) throw new Error('Unsupported replay rules')
-    this.game = new Game(replay.version === ENDLESS_VERSION ? ENDLESS_RULES : replay.version === PRESSURE_VERSION ? PRESSURE_RULES
+    if (isEndlessVersion(replay.version) && replay.session.mode !== 'normal') throw new Error('Replay mode and rules mismatch')
+    if (![1, RULE_VERSION, JOURNEY_VERSION, PRESSURE_VERSION, FIRST_ENDLESS_VERSION, ENDLESS_VERSION].includes(replay.version)) throw new Error('Unsupported replay rules')
+    this.game = new Game(replay.version === ENDLESS_VERSION ? ENDLESS_RULES : replay.version === FIRST_ENDLESS_VERSION ? FIRST_ENDLESS_RULES : replay.version === PRESSURE_VERSION ? PRESSURE_RULES
       : replay.version === 1 ? V1_RULES : replay.version === JOURNEY_VERSION ? JOURNEY_RULES : undefined)
     this.game.start(replay.session)
     this.game.onDrop = (x, at, timing) => { this.observed = { x, at, timing } }
@@ -180,10 +180,10 @@ export function sameResult(a: Result, b: Result) {
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const uint = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 export function validReplay(value: unknown): value is Replay {
-  if (!record(value) || (value.version !== 1 && value.version !== RULE_VERSION && value.version !== JOURNEY_VERSION && value.version !== PRESSURE_VERSION && value.version !== ENDLESS_VERSION) || !record(value.session) ||
+  if (!record(value) || (value.version !== 1 && value.version !== RULE_VERSION && value.version !== JOURNEY_VERSION && value.version !== PRESSURE_VERSION && !isEndlessVersion(value.version)) || !record(value.session) ||
       !record(value.result) || !Array.isArray(value.drops)) return false
   const { session, result, drops } = value
-  const endless = value.version === ENDLESS_VERSION
+  const endless = isEndlessVersion(value.version)
   const timed = endless || value.version === PRESSURE_VERSION
   const journey = session.mode === 'journey'
   if ((endless && (session.mode !== 'normal' || session.historical !== undefined)) ||

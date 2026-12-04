@@ -26,7 +26,7 @@ test('a production offline reload keeps the calendar and starts a fresh game', a
   expect(errors).toEqual([])
 })
 
-test('the cached guide plays its procedural score and a real drop offline', async ({ page, context }, info) => {
+test('the cached first-play instructions and procedural music work during an offline drop', async ({ page, context }, info) => {
   test.skip(info.project.name !== 'cloudflare-assets', 'Exercise the deployed asset configuration')
   await page.addInitScript(() => {
     const observed = { notes: 0 }
@@ -38,12 +38,14 @@ test('the cached guide plays its procedural score and a real drop offline', asyn
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
   await context.setOffline(true)
   await page.reload()
-  await page.getByRole('button', { name: '가이드', exact: true }).tap()
-  const guide = page.getByRole('dialog', { name: '밀고 떨어뜨리기' })
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  await expect(page.locator('#aim-instruction')).toHaveText('밀어서 움직이세요')
+  await expect(page.locator('.test-banner')).toBeVisible()
   await expect.poll(() => page.evaluate(() => (window as Window & { offlineAudio?: { notes: number } }).offlineAudio!.notes)).toBeGreaterThan(0)
-  await guide.getByLabel('가이드 블록 연습 영역').tap({ position: { x: 177, y: 330 } })
-  await expect(guide.locator('#guide-result')).toHaveText('착지했어요.')
-  await page.getByRole('button', { name: '가이드 닫기' }).tap()
+  const touch = await TouchGame.attach(page)
+  await touch.place(1, 180)
+  await page.getByRole('button', { name: '일시정지' }).tap()
+  await page.getByRole('button', { name: '홈으로' }).tap()
   await page.getByRole('button', { name: '기록', exact: true }).tap()
-  await expect(page.locator('#all-best')).toHaveText('—')
+  await expect(page.locator('#all-best')).toHaveText('1')
 })

@@ -6,7 +6,8 @@ import { PointerInput } from './input/pointer'
 import { Scene, responsiveScene, WORLD_BLEND_MS } from './render/scene'
 import { View, type Action } from './ui/view'
 import { Calendar } from './ui/calendar'
-import { Guide } from './ui/guide'
+import { mountTestBanner } from './ui/banner'
+import { Onboarding } from './ui/onboarding'
 import { downloadResult, resultImage } from './ui/share'
 import { Recorder, type Replay } from './replay/replay'
 import { PreferenceStore } from './storage/preferences'
@@ -28,10 +29,11 @@ const view = new View(document.querySelector('#app')!, action, (kind, value) => 
   feedback.unlock()
   preferences.save()
 })
-const guide = new Guide(view.stage, feedback)
+const banner = mountTestBanner(view.viewport)
+const onboarding = new Onboarding(view.hud)
 const calendar = new Calendar(view.stage, records)
 const scene = new Scene(view.canvas)
-responsiveScene(scene, view.stage)
+const resizeScene = responsiveScene(scene, view.stage)
 const motion = matchMedia('(prefers-reduced-motion: reduce)')
 let game = new Game(ENDLESS_RULES)
 let since = performance.now()
@@ -73,13 +75,16 @@ function start() {
   const seed = crypto.getRandomValues(new Uint32Array(1))[0]
   game = new Game(ENDLESS_RULES)
   game.start({ seed, mode: 'normal', pressure: 'standard', best: records.best, grace: settings.tutorial })
+  banner(true)
+  resizeScene()
+  onboarding.start(settings.tutorial)
   const recorder = new Recorder(game.session)
   since = performance.now()
   previous = ''
   warnedBlock = warnedBand = 0
   ended = false
   replay = preparedImage = pendingImage = undefined
-  game.onAim = (x, at) => recorder.aim(x, at)
+  game.onAim = (x, at) => { onboarding.move(at); recorder.aim(x, at) }
   game.onDrop = (x, at, timing) => {
     input.reset()
     recorder.drop(x, at, timing)
@@ -92,7 +97,7 @@ function start() {
     replay = recorder.confirmed(game)
     if (land.grade === 'FAIL') finish()
     else records.landing(game.score)
-    feedback.play(land.grade, land.streak, { ...land, weight: land.block.flight?.weight })
+    feedback.play(land.grade, land.streak, land)
   }
   feedback.unlock()
 }
@@ -100,7 +105,7 @@ function start() {
 function pause() {
   synchronize(performance.now())
   game.pause()
-  if (game.phase === 'PAUSED' || guide.openNow) {
+  if (game.phase === 'PAUSED') {
     input.reset()
     feedback.pause()
   }
@@ -138,7 +143,6 @@ async function share() {
 
 function action(value: Action) {
   switch (value) {
-    case 'guide': view.configure(false); guide.open(); break
     case 'records': calendar.open(); break
     case 'play':
     case 'restart': start(); break
@@ -147,6 +151,8 @@ function action(value: Action) {
       input.reset()
       feedback.pause()
       game.home()
+      banner(false)
+      resizeScene()
       offlineUpdates?.check()
       break
     case 'pause': pause(); break
@@ -166,6 +172,11 @@ function action(value: Action) {
       break
     case 'motion': settings.reducedMotion = !scene.reduceMotion; preferences.save(); break
     case 'vibration': settings.vibration = !settings.vibration; preferences.save(); break
+    case 'tutorial':
+      settings.tutorial = !settings.tutorial
+      settings.windTutorial = settings.tutorial
+      preferences.save()
+      break
   }
 }
 
@@ -184,27 +195,31 @@ function frame(now: number) {
   const active = game.active
   const phase = game.scenePhase
   scene.reduceMotion = settings.reducedMotion ?? motion.matches
+  const windTutorial = onboarding.update(game, settings.windTutorial, consumeWindTutorial)
   const wind = phase === 'AIMING' && Boolean(active?.flight?.wind)
   if (game.phase === 'AIMING') feedback.showBlock(active)
   const effectsTime = game.landing && game.time - game.landing.at < 681 ? game.time : 0
   const blend = game.worldChange && game.time - game.worldChange.at < WORLD_BLEND_MS
   const skyTime = !scene.reduceMotion && (wind || blend || game.zone === 3) && phase !== 'RESULT' ? Math.floor(game.time / 32) : 0
   const signature = [phase, game.score, phase === 'AIMING' ? 0 : game.phaseTime,
-    active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, view.canvas.width, view.canvas.height].join(',')
+    active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, windTutorial, view.canvas.width, view.canvas.height].join(',')
   if (signature !== previous) {
-    scene.draw(game, phase === 'HOME')
+    scene.draw(game, phase === 'HOME', windTutorial)
     if (phase === 'RESULT' && !pendingImage) prepareImage()
     previous = signature
   }
-  guide.draw(now, scene.scale, scene.reduceMotion)
-  const musicZone = guide.openNow ? guide.musicWorld :
-    game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : game.zone
+  const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : game.zone
   feedback.atmosphere(musicZone)
   calendar.update(now)
-  view.update(game, records.best, settings, scene.reduceMotion, calendar.openNow || guide.openNow)
+  view.update(game, records.best, settings, scene.reduceMotion, calendar.openNow)
   offlineUpdates?.apply()
   requestAnimationFrame(frame)
 }
 
-const offlineUpdates = registerOfflineUpdates(() => game.phase === 'HOME' && !calendar.openNow && !view.configuring && !guide.openNow)
+function consumeWindTutorial() {
+  settings.windTutorial = false
+  preferences.save()
+}
+
+const offlineUpdates = registerOfflineUpdates(() => game.phase === 'HOME' && !calendar.openNow && !view.configuring)
 requestAnimationFrame(frame)

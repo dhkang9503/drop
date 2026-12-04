@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1,
   testIgnore: '**/*.production.ts',
   testMatch: ['mobile-polish.spec.ts'],
-  use: { ...base.use, video: process.env.DROP_CAPTURE_MOBILE ? 'on' : 'off' },
+  use: base.use,
   projects: [
     { name: 'se-webkit', use: { ...devices['iPhone SE'], ...webkit } },
     { name: 'iphone-webkit', use: { ...devices['iPhone 15'], ...webkit } },

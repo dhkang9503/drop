@@ -12,7 +12,7 @@ export default defineConfig({
     launchOptions: localBrowser ? { executablePath: localBrowser } : {},
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
-    video: 'retain-on-failure',
+    video: 'off',
   },
   projects: [
     { name: 'compact-touch', use: { ...devices['iPhone SE'], defaultBrowserType: 'chromium' } },

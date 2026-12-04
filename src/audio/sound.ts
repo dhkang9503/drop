@@ -179,9 +179,9 @@ export class Feedback {
     } catch { /* Audio is optional on this browser. */ }
   }
 
-  play(grade: Grade, streak: number, accent?: Accent, practice = false) {
+  play(grade: Grade, streak: number, accent?: Accent) {
     if (this.settings.sound && this.context?.state === 'running') this.mix?.land(grade, streak, this.context.currentTime, accent)
-    if (!practice && this.settings.vibration && typeof navigator.vibrate === 'function') {
+    if (this.settings.vibration && typeof navigator.vibrate === 'function') {
       navigator.vibrate(grade === 'FAIL' ? 29 : grade === 'PERFECT' ? 19 : 9)
     }
   }
@@ -198,8 +198,6 @@ export class Feedback {
       this.mix?.wind(block.flight, this.context.currentTime, true)
     }
   }
-
-  quietWind() { this.mix?.stopAirflow() }
 
   atmosphere(zone?: number) {
     const context = this.context

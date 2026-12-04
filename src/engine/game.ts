@@ -2,7 +2,7 @@ import { randomAt } from './random'
 import { blockPlan } from './flight'
 import { choiceBlock, journeyPlan, JOURNEY_LENGTH, STAGE_CLEAR_MS, STAGE_SIZE, stageFor, type Candidates, type Choice } from './journey'
 import { aimLimit, CLOCK_EPSILON, PRESSURE_VERSION, TUTORIAL_GRACE, type Pressure, type AimTimer, type DropTiming } from './pressure'
-import { type Block, type Rules, DEFAULT_RULES, ENDLESS_VERSION, endlessZone, WIDTH, aimInBounds, distanceFor, fallDistance, fallMs, heightFor, judge, topOf, widthFor, zoneFor } from './rules'
+import { type Block, type Rules, DEFAULT_RULES, ENDLESS_VERSION, endlessZone, WIDTH, aimInBounds, distanceFor, fallDistance, fallMs, heightFor, isEndlessVersion, judge, topOf, widthFor, zoneFor } from './rules'
 
 export type Phase = 'HOME' | 'AIMING' | 'FALLING' | 'RESOLVING' | 'GAME_OVER_ANIMATION' | 'RESULT' | 'PAUSED' | 'CHOOSING' | 'STAGE_CLEAR'
 export type ClassicMode = 'normal' | 'daily'
@@ -46,7 +46,7 @@ export class Game {
   get score() { return this.tower.length }
   get top() { return this.tower.at(-1) }
   get height() { return topOf(this.top) }
-  get isEndless() { return this.rules.version === ENDLESS_VERSION }
+  get isEndless() { return isEndlessVersion(this.rules.version) }
   get isJourney() { return !this.isEndless && this.session.mode === 'journey' }
   get zone() { return this.isEndless ? endlessZone(this.score) : this.isJourney ? stageFor(this.score + 1) : zoneFor(this.score + 1) }
   get cameraMs() { return this.rules.version === 1 ? V1_CAMERA_MS : CAMERA_MS }
@@ -63,12 +63,15 @@ export class Game {
   }
   get lastDropTiming() { return this.dropTiming }
   get aimStartedAt() { return this.time - this.phaseTime + this.graceDelay }
+  private get teachingFirstBlock() {
+    return this.rules.version === ENDLESS_VERSION && this.session.grace && this.active?.n === 1
+  }
   get aimTimer(): AimTimer | undefined {
     const limit = this.timerLimit
     if (limit === undefined || this.scenePhase !== 'AIMING' || !this.active) return
     return {
-      block: this.active.n, limit, remaining: Math.max(0, limit - Math.max(0, this.phaseTime - this.graceDelay)),
-      grace: this.phaseTime < this.graceDelay, bonus: this.streak > 0,
+      block: this.active.n, limit, remaining: this.teachingFirstBlock ? limit : Math.max(0, limit - Math.max(0, this.phaseTime - this.graceDelay)),
+      grace: Boolean(this.teachingFirstBlock) || this.phaseTime < this.graceDelay, bonus: this.streak > 0,
     }
   }
   get scenePhase() { return this.phase === 'PAUSED' ? this.previousPhase : this.phase }
@@ -187,7 +190,8 @@ export class Game {
         else {
           this.spawn()
           // The live clock begins with a full timer on the first frame of a new world.
-          if (presentNewWorld && this.isEndless && this.landing?.zoneUp) return
+          if (presentNewWorld && this.isEndless && (this.landing?.zoneUp ||
+            (this.rules.version === ENDLESS_VERSION && this.active?.flight?.wind))) return
         }
       } else if (this.phase === 'STAGE_CLEAR') this.nextStage()
       else if (this.phase === 'GAME_OVER_ANIMATION') this.change('RESULT')
@@ -197,7 +201,7 @@ export class Game {
 
   private duration() {
     switch (this.phase) {
-      case 'AIMING': return (this.timerLimit ?? Infinity) + this.graceDelay
+      case 'AIMING': return this.teachingFirstBlock ? Infinity : (this.timerLimit ?? Infinity) + this.graceDelay
       case 'FALLING': return this.fallDuration
       case 'RESOLVING': return this.landing?.grade === 'FAIL' ? FAILURE_RESOLVE_MS : this.cameraMs
       case 'GAME_OVER_ANIMATION': return RESULT_CAMERA_MS
@@ -233,7 +237,7 @@ export class Game {
   }
 
   private beginAim() {
-    this.graceDelay = this.active?.n === 1 && this.session.mode !== 'daily' && this.session.grace && this.timerLimit !== undefined
+    this.graceDelay = this.rules.version !== ENDLESS_VERSION && this.active?.n === 1 && this.session.mode !== 'daily' && this.session.grace && this.timerLimit !== undefined
       ? TUTORIAL_GRACE : 0
     this.change('AIMING')
   }

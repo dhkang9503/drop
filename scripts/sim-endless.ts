@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { ACCURACY, playBot, type Bot } from '../src/bots/bots'
 import { randomAt, seedFrom } from '../src/engine/random'
-import { ENDLESS_RULES, WORLD_LABELS, endlessZone } from '../src/engine/rules'
+import { ENDLESS_RULES, FIRST_ENDLESS_RULES, WORLD_LABELS, endlessZone } from '../src/engine/rules'
 
 const folder = process.env.DROP_REPORT_DIR ?? 'work/reports'
-const rules = { rules: ENDLESS_RULES, pressure: 'standard' } as const
+const rules = { rules: process.argv.includes('--v7') ? FIRST_ENDLESS_RULES : ENDLESS_RULES, pressure: 'standard' } as const
 for (let i = 0; i < 100; i++) {
   const seed = seedFrom(`endless/ideal/${i}`)
   const perfect = playBot({ ...rules, seed, bot: 'perfect', limit: 150 })
@@ -23,7 +23,7 @@ for (let i = 0; i < 100; i++) {
 const extended = playBot({ ...rules, seed: 155, bot: 'perfect', limit: 10_000 })
 assert.equal(extended.game.score, 10_000)
 
-const samples = 1000
+const samples = 300
 const ceiling = 150
 const models = [
   { name: 'beginner', bot: 'wind-direction', time: 2550, jitter: 2150 },
@@ -60,7 +60,7 @@ const results = models.map(({ name, bot, time, jitter }) => {
       ? [{ block, seen, failureRate: failed / seen, timeoutRate: automatic / seen }] : []),
   }
 })
-const report = { rules: ENDLESS_RULES.version, samplesPerModel: samples, maximumSimulatedScore: ceiling,
+const report = { rules: rules.rules.version, samplesPerModel: samples, maximumSimulatedScore: ceiling,
   perfectSeeds: 100, minimumPerfectBlocks: 150, validatedBothEdges: true, largestSimulatedTower: extended.game.score,
   note: 'Synthetic aim and response-time distributions. Actual player outcomes require playtesting.', results }
 await mkdir(folder, { recursive: true })

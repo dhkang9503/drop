@@ -14,7 +14,7 @@ test('a time-zone change preserves existing days and assigns new plays to the de
     await (await TouchGame.attach(page)).place(1, 180)
     await page.getByRole('button', { name: '일시정지' }).tap()
     await page.getByRole('button', { name: '홈으로' }).tap()
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem('drop.records.v5') ?? '{}').days?.length === 1)
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('drop.records.v6') ?? '{}').days?.length === 1)
     const fromSeoul = await initial.storageState()
     const moved = await browser.newContext({ ...devices['Pixel 7'], baseURL, timezoneId: 'America/Los_Angeles', storageState: fromSeoul })
     try {
@@ -30,7 +30,7 @@ test('a time-zone change preserves existing days and assigns new plays to the de
       await local.getByRole('button', { name: '기록', exact: true }).tap()
       await expect(local.locator('#calendar-month')).toHaveText('2028년 2월')
       await expect(local.locator('li[aria-current="date"]')).toHaveAccessibleName('2028-02-29 · 2층 · GROUND')
-      await expect.poll(() => local.evaluate(() => JSON.parse(localStorage.getItem('drop.records.v5') ?? '{}').days))
+      await expect.poll(() => local.evaluate(() => JSON.parse(localStorage.getItem('drop.records.v6') ?? '{}').days))
         .toMatchObject([{ day: '2028-03-01', score: 1 }, { day: '2028-02-29', score: 2 }])
     } finally { await moved.close() }
   } finally { await initial.close() }
