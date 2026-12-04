@@ -1,4 +1,4 @@
-import { ENDLESS_VERSION, FIRST_ENDLESS_VERSION, endlessZone, isEndlessVersion, type EndlessVersion } from '../engine/rules'
+import { ENDLESS_VERSION, FIRST_ENDLESS_VERSION, endlessBand, isEndlessVersion, type EndlessVersion } from '../engine/rules'
 import type { Replay } from '../replay/replay'
 
 type Driver = Pick<Storage, 'getItem' | 'setItem'>
@@ -102,7 +102,7 @@ export class Records {
 
   private include(day: string, score: number, rules: EndlessVersion = ENDLESS_VERSION) {
     if ((this.days.get(day)?.score ?? -1) >= score) return
-    this.days.set(day, { day, score, world: endlessZone(score), rules })
+    this.days.set(day, { day, score, world: endlessBand(score), rules })
     this.highest = Math.max(this.highest, score)
     this.revision++
   }

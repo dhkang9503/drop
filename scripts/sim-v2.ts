@@ -41,7 +41,7 @@ for (const [version, rules] of [[1, V1_RULES], [2, DEFAULT_RULES]] as const) {
       const { game, events } = playBot({ ...model, seed, limit: cap, rules, observe: true, thinkMs: 320 })
       scores.push(game.score)
       gameMs += game.time
-      for (let zone = 0; zone <= game.zone; zone++) reached[zone]++
+      for (let zone = 0; zone <= game.progressionBand; zone++) reached[zone]++
       for (const event of events) {
         const { block } = event
         const zone = zoneFor(block.n)

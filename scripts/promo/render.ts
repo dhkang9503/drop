@@ -8,7 +8,7 @@ import { playBot, type Bot } from '../../src/bots/bots'
 import { CAMERA_MS, FAILURE_RESOLVE_MS, RESULT_CAMERA_MS } from '../../src/engine/game'
 import { seedFrom } from '../../src/engine/random'
 import { CRITICAL_MS, WARN_MS } from '../../src/engine/pressure'
-import { ENDLESS_RULES, endlessZone } from '../../src/engine/rules'
+import { ENDLESS_RULES, endlessBand } from '../../src/engine/rules'
 import { type Replay } from '../../src/replay/replay'
 import type { Capture } from './player'
 
@@ -90,7 +90,7 @@ async function render(browser: Browser, base: string, preset: Preset) {
     const dropAt = event.at - (flight?.duration ?? 550)
     const aimAt = event.timing?.aimAt ?? Math.max(0, dropAt - 150)
     const windAt = interpolate(anchors, aimAt, 'game', 'video') / 1000
-    const zone = endlessZone(event.block.n - 1)
+    const zone = endlessBand(event.block.n - 1)
     if (zone !== audioZone) { cues.push({ time: windAt, zone }); audioZone = zone }
     if (flight?.wind && windAt - lastWindCue > .22) { cues.push({ time: windAt, wind: flight }); lastWindCue = windAt }
     if (event.timing && event.timing.remaining !== null && event.block.flight) {

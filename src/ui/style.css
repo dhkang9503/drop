@@ -269,7 +269,7 @@ button:active { transform: translateY(1px); }
 .month-grid { list-style: none; margin: 0; padding: 0; }
 .month-grid li {
   display: grid; grid-template-rows: 15px 18px; align-content: center; justify-items: center; gap: 2px;
-  min-height: 47px; border-radius: 7px; background: #201c30a8; color: var(--cream);
+  min-height: 47px; border-radius: 7px; background: var(--day-color, #201c30a8); color: var(--cream);
   font-variant-numeric: tabular-nums;
 }
 .month-grid li[aria-hidden="true"] { background: transparent; }
@@ -277,9 +277,3 @@ button:active { transform: translateY(1px); }
 .month-grid li[aria-current="date"] { box-shadow: inset 0 0 0 1px #ffdfb5b3; }
 .month-grid time { font-size: 12px; line-height: 15px; }
 .month-grid strong { font-size: 14px; line-height: 18px; font-weight: 800; }
-.month-grid li[data-world="0"] { background: #81493e; }
-.month-grid li[data-world="1"] { background: #783e59; }
-.month-grid li[data-world="2"] { background: #645482; }
-.month-grid li[data-world="3"] { background: #22665f; }
-.month-grid li[data-world="4"] { background: #324d7b; }
-.month-grid li[data-world="5"] { background: linear-gradient(145deg, #413267, #73395f); }

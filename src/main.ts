@@ -1,9 +1,10 @@
 import { Feedback } from './audio/sound'
 import { Game } from './engine/game'
 import { warningBand } from './engine/pressure'
-import { ENDLESS_RULES, WORLD_LABELS } from './engine/rules'
+import { ENDLESS_RULES } from './engine/rules'
 import { PointerInput } from './input/pointer'
-import { Scene, responsiveScene, WORLD_BLEND_MS } from './render/scene'
+import { Scene, responsiveScene } from './render/scene'
+import { sceneryAt } from './render/scenery'
 import { View, type Action } from './ui/view'
 import { Calendar } from './ui/calendar'
 import { mountTestBanner } from './ui/banner'
@@ -114,7 +115,7 @@ function pause() {
 
 function prepareImage() {
   const captured = game
-  pendingImage = resultImage(view.canvas, scene.imageRegion, game.score, game.zone).then(file => {
+  pendingImage = resultImage(view.canvas, scene.imageRegion, game.score, sceneryAt(game.score).label).then(file => {
     if (game === captured) preparedImage = file
     return file
   }).catch(() => undefined)
@@ -128,7 +129,7 @@ async function share() {
     const file = preparedImage ?? await pendingImage
     if (game !== result || game.phase !== 'RESULT') return
     if (!file) { view.toast('공유 이미지를 만들 수 없어요.'); return }
-    const text = `DROP · ${game.score} BLOCKS · ${WORLD_LABELS[game.zone]}\n${location.origin}`
+    const text = `DROP · ${game.score} BLOCKS · ${sceneryAt(game.score).label}\n${location.origin}`
     try {
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({ title: 'DROP', text, files: [file] })
@@ -199,8 +200,7 @@ function frame(now: number) {
   const wind = phase === 'AIMING' && Boolean(active?.flight?.wind)
   if (game.phase === 'AIMING') feedback.showBlock(active)
   const effectsTime = game.landing && game.time - game.landing.at < 681 ? game.time : 0
-  const blend = game.worldChange && game.time - game.worldChange.at < WORLD_BLEND_MS
-  const skyTime = !scene.reduceMotion && (wind || blend || game.zone === 3) && phase !== 'RESULT' ? Math.floor(game.time / 32) : 0
+  const skyTime = phase === 'RESULT' ? 0 : scene.skyFrame(game.time, wind)
   const signature = [phase, game.score, phase === 'AIMING' ? 0 : game.phaseTime,
     active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, windTutorial, scene.revision, view.canvas.width, view.canvas.height].join(',')
   if (signature !== previous) {
@@ -208,7 +208,7 @@ function frame(now: number) {
     if (phase === 'RESULT' && !pendingImage) prepareImage()
     previous = signature
   }
-  const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : game.zone
+  const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : sceneryAt(game.score).music
   feedback.atmosphere(musicZone)
   calendar.update(now)
   view.update(game, records.best, settings, scene.reduceMotion, calendar.openNow)

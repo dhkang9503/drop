@@ -3,6 +3,7 @@ import { CROSSFADE_SECONDS, MUSIC_BPM } from '../../src/audio/music'
 import { blockPlan } from '../../src/engine/flight'
 import { ENDLESS_RULES, FIRST_ENDLESS_RULES, GRAVITY, distanceFor, fallMs } from '../../src/engine/rules'
 import { windPalette, windSignal } from '../../src/render/wind'
+import { sceneryAt } from '../../src/render/scenery'
 
 describe('sound and clarity', () => {
   it('uses the same strength and direction for the wind graphics and sound', () => {
@@ -12,7 +13,7 @@ describe('sound and clarity', () => {
     expect([light.direction, strong.direction, reverse.direction]).toEqual([1, 1, -1])
     expect([light.duration, strong.duration, reverse.duration]).toEqual([.2, .45, .45])
     for (const cue of ['count', 'speed', 'length'] as const) expect(strong[cue]).toBeGreaterThan(light[cue])
-    expect(windPalette(5).alpha).toBeGreaterThan(windPalette(2).alpha)
+    expect(windPalette(sceneryAt(190)).alpha).toBeGreaterThan(windPalette(sceneryAt(50)).alpha)
     expect(MUSIC_BPM).toBeGreaterThanOrEqual(60)
     expect(MUSIC_BPM).toBeLessThanOrEqual(75)
     expect(CROSSFADE_SECONDS).toBeGreaterThanOrEqual(1)

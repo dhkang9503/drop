@@ -1,10 +1,11 @@
 import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { randomAt } from '../engine/random'
 import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, distanceFor, fallDistance, overlapWidth, topOf } from '../engine/rules'
-import { paintAurora, paintBackground } from './background'
+import { paintAtmospherics, paintBackground } from './background'
 import { windPalette, windSignal } from './wind'
 import { material, smooth } from './palette'
 import { logicalPoint, sceneLayout } from './layout'
+import { SCENERY, SCENERY_BLEND_MS, sceneryAt, sceneryFor, type Scenery } from './scenery'
 
 const BASELINE = 500
 export const aimingCenterY = (block: Block) => BASELINE - distanceFor(block.n) - block.height / 2
@@ -12,7 +13,6 @@ export const RESULT_FLOOR = 414
 export const RESULT_TOP = 119
 const CENTER = WIDTH / 2
 const PARTICLE_SEED = 759314
-export const WORLD_BLEND_MS = 900
 
 const previewTower = new Game()
 previewTower.start({ seed: 707, mode: 'normal' })
@@ -26,7 +26,11 @@ export class Scene {
   readonly ctx: CanvasRenderingContext2D
   private layout = sceneLayout(WIDTH, HEIGHT, HEIGHT)
   revision = 0
-  private readonly skies = new Map<number, HTMLCanvasElement>()
+  private readonly skies = new Map<Scenery, HTMLCanvasElement>()
+  private sceneryGame?: Game
+  private scenery: Scenery = SCENERY[0]
+  private previousScenery: Scenery = SCENERY[0]
+  private sceneryChangedAt = 0
   private lastTime = 0
   private cameraHeight = 0
   private zoom = 1
@@ -62,18 +66,32 @@ export class Scene {
     return { x: left * xRatio, y: top * yRatio, width: WIDTH * scale * xRatio, height: HEIGHT * scale * yRatio }
   }
 
+  skyFrame(time: number, wind: boolean) {
+    if (this.reduceMotion) return 0
+    const blending = this.previousScenery !== this.scenery && time - this.sceneryChangedAt < SCENERY_BLEND_MS
+    return Math.floor(time / (blending || wind || this.scenery.motion === 'aurora' ? 32 : 80))
+  }
+
+  private updateScenery(game: Game, home: boolean) {
+    const scenery = home ? SCENERY[0] : sceneryFor(game.score, game.progressionBand, game.isEndless)
+    if (this.sceneryGame !== game || home) {
+      this.sceneryGame = game
+      this.scenery = this.previousScenery = scenery
+    } else if (scenery !== this.scenery) {
+      this.previousScenery = this.scenery
+      this.scenery = scenery
+      this.sceneryChangedAt = game.landing?.at ?? game.time
+    }
+  }
+
   draw(game: Game, home = false, windTutorial = false) {
     this.lastTime = game.time
+    this.updateScenery(game, home)
     const phase = game.scenePhase
     const resolving = phase === 'RESOLVING' && game.landing?.grade !== 'FAIL'
     const progress = resolving && !this.reduceMotion ? smooth(game.phaseTime / game.cameraMs) : 1
-    const world = home ? 0 : game.zone
-    const land = game.landing
-    const change = game.worldChange
-    const transition = !home && !this.reduceMotion && change && phase !== 'RESULT'
-      && (game.isEndless || game.isJourney) && world === change.from + 1
-    const previousWorld = transition ? change.from : !game.isJourney && land?.zoneUp && resolving ? world - 1 : world
-    const blend = transition ? smooth((game.time - change.at) / WORLD_BLEND_MS) : progress
+    const blend = this.reduceMotion || this.previousScenery === this.scenery ? 1
+      : smooth((game.time - this.sceneryChangedAt) / SCENERY_BLEND_MS)
     const c = this.ctx
     const { width, height, scale, left, top, playHeight } = this.layout
     c.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0)
@@ -81,7 +99,7 @@ export class Scene {
     c.save()
     c.translate((width - WIDTH * cover) / 2, (height - HEIGHT * cover) / 2)
     c.scale(cover, cover)
-    this.drawBackground(previousWorld, world, blend)
+    this.drawBackground(blend)
     c.restore()
 
     c.save()
@@ -90,11 +108,16 @@ export class Scene {
     c.clip()
     c.translate(left, top)
     c.scale(scale, scale)
-    this.drawPlay(game, home, windTutorial, world, resolving, progress)
+    this.drawPlay(game, home, windTutorial, resolving, progress)
     c.restore()
+
+    if (game.isEndless && resolving && game.score % 10 === 9 && !home) {
+      const upcoming = sceneryAt(game.score + 1)
+      if (upcoming !== this.scenery) this.sky(upcoming)
+    }
   }
 
-  private drawPlay(game: Game, home: boolean, windTutorial: boolean, world: number, resolving: boolean, progress: number) {
+  private drawPlay(game: Game, home: boolean, windTutorial: boolean, resolving: boolean, progress: number) {
     const phase = game.scenePhase
     const land = game.landing
     this.zoom = 1
@@ -119,7 +142,7 @@ export class Scene {
       this.cameraHeight = 0
     }
     const impact = land && land.grade !== 'FAIL' && phase !== 'RESULT' ? game.time - land.at : Infinity
-    if (game.active && phase === 'AIMING') this.windParticles(game.active, world, windTutorial)
+    if (game.active && phase === 'AIMING') this.windParticles(game.active, windTutorial)
     if (impact < 95 && !this.reduceMotion) {
       this.baseline += Math.sin(impact / 12) * (1 - impact / 95) * (land?.grade === 'PERFECT' ? 2.4 : 1.5)
     }
@@ -132,40 +155,45 @@ export class Scene {
     } else if (game.landing && phase !== 'RESULT' && !this.reduceMotion) this.effects(game.landing)
   }
 
-  private sky(world: number) {
-    let sky = this.skies.get(world)
+  private sky(scenery: Scenery) {
+    let sky = this.skies.get(scenery)
     if (!sky) {
-      if (this.skies.size >= 2) this.skies.delete(this.skies.keys().next().value!)
+      if (this.skies.size >= 2) {
+        const oldest = this.skies.keys().next().value!
+        const discarded = this.skies.get(oldest)!
+        this.skies.delete(oldest)
+        discarded.width = discarded.height = 0
+      }
       sky = document.createElement('canvas')
       sky.width = WIDTH * 1.5
       sky.height = HEIGHT * 1.5
       const context = sky.getContext('2d', { alpha: false })!
       context.scale(1.5, 1.5)
-      paintBackground(context, world)
-      this.skies.set(world, sky)
+      paintBackground(context, scenery)
+      this.skies.set(scenery, sky)
     }
     return sky
   }
 
-  private drawBackground(from: number, to = from, blend = 1) {
+  private drawBackground(blend: number) {
     const c = this.ctx
     const time = this.reduceMotion ? 620 : this.lastTime
-    if (from !== to && blend < 1) {
-      c.drawImage(this.sky(from), 0, 0, WIDTH, HEIGHT)
-      if (from === 3) paintAurora(c, time)
+    if (blend < 1) {
+      c.drawImage(this.sky(this.previousScenery), 0, 0, WIDTH, HEIGHT)
+      paintAtmospherics(c, this.previousScenery, time, 1)
       c.globalAlpha = blend
     }
-    if (blend > 0 || from === to) c.drawImage(this.sky(to), 0, 0, WIDTH, HEIGHT)
+    if (blend > 0) c.drawImage(this.sky(this.scenery), 0, 0, WIDTH, HEIGHT)
     c.globalAlpha = 1
-    if (to === 3) paintAurora(c, time, from === to ? 1 : blend)
+    if (blend > 0) paintAtmospherics(c, this.scenery, time, blend)
   }
 
-  private windParticles(block: Block, world: number, emphasized: boolean) {
+  private windParticles(block: Block, emphasized: boolean) {
     const c = this.ctx
     const signal = windSignal(block.flight)
     if (!signal) return
     const { direction, strength, speed, length, count } = signal
-    const { face, edge, haze, alpha } = windPalette(world)
+    const { face, edge, haze, alpha, bright } = windPalette(this.scenery)
     const top = this.y(topOf(block))
     const clearHud = 106
     const y = top - 16 >= clearHud ? top - 16 : this.y(block.bottom) + 12
@@ -207,11 +235,11 @@ export class Scene {
       c.beginPath()
       c.moveTo(x - direction * length, h + 2)
       c.quadraticCurveTo(x - direction * length * .54, h - 3, x, h)
-      c.strokeStyle = world < 3 ? edge : haze
-      c.globalAlpha = fade * (world < 3 ? .33 : .21)
+      c.strokeStyle = edge
+      c.globalAlpha = fade * (bright ? .5 : .38)
       c.lineWidth = 4.0
       c.stroke()
-      c.strokeStyle = face
+      c.strokeStyle = haze
       c.globalAlpha = fade * alpha * (emphasized ? 1 : .58 + .09 * strength)
       c.lineWidth = emphasized ? 1.8 : 1.36
       c.stroke()
@@ -288,6 +316,11 @@ export class Scene {
     const y = angle ? -h / 2 : bottom - h
     c.fillStyle = colors.face
     c.fillRect(x, y, w, h)
+    if (h >= 5) {
+      c.strokeStyle = '#1d132e9e'
+      c.lineWidth = 1.05
+      c.strokeRect(x, y, w, h)
+    }
     if (h >= 4) {
       const bevel = Math.min(h * .3, w * .15)
       c.fillStyle = colors.lip

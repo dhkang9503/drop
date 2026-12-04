@@ -73,7 +73,7 @@ function target(game: Game, options: Options) {
   const error = errorFor(options.seed ^ 0x93cdc232, block.n, accuracy)
   if (options.bot === 'wind-direction') {
     const estimates = [0, 0, 8, 13, 12, 15]
-    return exact + wind - Math.sign(wind) * estimates[game.zone] + error
+    return exact + wind - Math.sign(wind) * estimates[game.progressionBand] + error
   }
   if (options.bot === 'wind-inexact') {
     const factor = .35 + .90 * randomAt(options.seed ^ 0xa171724, block.n)

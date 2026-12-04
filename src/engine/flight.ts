@@ -1,5 +1,5 @@
 import { randomAt } from './random'
-import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, ENDLESS_VERSION, endlessZone, fallMs, GRAVITY, isEndlessVersion,
+import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, ENDLESS_VERSION, endlessBand, fallMs, GRAVITY, isEndlessVersion,
   landingWindow, overlapFor, WIDTH, widthFor, ZONES, zoneFor } from './rules'
 
 type WindProfile = readonly [low: number, high: number, chance: number]
@@ -16,7 +16,7 @@ const MAX_FLIGHT_SECONDS = .7
 export function blockPlan(seed: number, n: number, under: Block | undefined, rules: Readonly<Rules>, weightOverride?: Weight) {
   const endless = isEndlessVersion(rules.version)
   const simple = rules.version === ENDLESS_VERSION
-  const zone = endless ? endlessZone(n - 1) : zoneFor(n)
+  const zone = endless ? endlessBand(n - 1) : zoneFor(n)
   const step = n - (endless ? zone * 8 + 1 : ZONES[zone].start)
   const minimum = overlapFor(n, rules)
   const sizeRoll = randomAt(seed, n * 8 + 1)

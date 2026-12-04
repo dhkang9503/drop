@@ -29,7 +29,7 @@ test('a time-zone change preserves existing days and assigns new plays to the de
       await local.getByRole('button', { name: '홈으로' }).tap()
       await local.getByRole('button', { name: '기록', exact: true }).tap()
       await expect(local.locator('#calendar-month')).toHaveText('2028년 2월')
-      await expect(local.locator('li[aria-current="date"]')).toHaveAccessibleName('2028-02-29 · 2층 · GROUND')
+      await expect(local.locator('li[aria-current="date"]')).toHaveAccessibleName('2028-02-29 · 2층 · SUNSET')
       await expect.poll(() => local.evaluate(() => JSON.parse(localStorage.getItem('drop.records.v6') ?? '{}').days))
         .toMatchObject([{ day: '2028-03-01', score: 1 }, { day: '2028-02-29', score: 2 }])
     } finally { await moved.close() }
