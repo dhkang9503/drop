@@ -124,31 +124,31 @@ export class View {
     this.grade = this.get('landing-grade')
     this.combo = this.get('landing-combo')
     const controlFrom = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>('button[data-action]') : null
-    let touch: { id: number; button: HTMLButtonElement; x: number; y: number } | undefined
-    let handled: { button: HTMLButtonElement; at: number } | undefined
+    const resume = this.paused.querySelector<HTMLButtonElement>('[data-action="resume"]')!
+    let resumeTouch: { id: number; x: number; y: number } | undefined
+    let lastTouchResume = -Infinity
     root.addEventListener('pointerdown', event => {
       if (event.pointerType !== 'touch') return
-      const button = controlFrom(event.target)
-      touch = button && !button.disabled && event.isPrimary
-        ? { id: event.pointerId, button, x: event.clientX, y: event.clientY } : undefined
+      resumeTouch = event.isPrimary && controlFrom(event.target) === resume
+        ? { id: event.pointerId, x: event.clientX, y: event.clientY } : undefined
     })
     root.addEventListener('pointermove', event => {
-      if (touch?.id === event.pointerId && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) >= 8) touch = undefined
+      if (resumeTouch?.id === event.pointerId && Math.hypot(event.clientX - resumeTouch.x, event.clientY - resumeTouch.y) >= 8) resumeTouch = undefined
     })
-    root.addEventListener('pointercancel', event => { if (touch?.id === event.pointerId) touch = undefined })
+    root.addEventListener('pointercancel', event => { if (resumeTouch?.id === event.pointerId) resumeTouch = undefined })
     root.addEventListener('pointerup', event => {
-      if (touch?.id !== event.pointerId) return
-      const { button, x, y } = touch
-      touch = undefined
+      if (resumeTouch?.id !== event.pointerId) return
+      const { x, y } = resumeTouch
+      resumeTouch = undefined
       const hit = controlFrom(document.elementFromPoint(event.clientX, event.clientY))
-      if (hit !== button || Math.hypot(event.clientX - x, event.clientY - y) >= 8) return
-      // A touch release can reach the control even when the browser suppresses its compatibility click.
-      handled = { button, at: event.timeStamp }
-      handle(button.dataset.action as Action)
+      if (hit !== resume || Math.hypot(event.clientX - x, event.clientY - y) >= 8) return
+      // Chromium can deliver the resume touch without its compatibility click after tab activation.
+      lastTouchResume = event.timeStamp
+      handle('resume')
     })
     root.addEventListener('click', event => {
       const control = controlFrom(event.target)
-      if (event.detail && handled?.button === control && event.timeStamp - handled.at < 700) return
+      if (control === resume && event.detail && event.timeStamp - lastTouchResume < 700) return
       if (control) handle(control.dataset.action as Action)
     })
     root.addEventListener('input', event => {
