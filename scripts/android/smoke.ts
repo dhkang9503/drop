@@ -125,8 +125,6 @@ try {
   shell('wm', 'density', '420')
   shell('input', 'keyevent', '82')
   shell('cmd', 'connectivity', 'airplane-mode', 'enable')
-  shell('svc', 'wifi', 'disable')
-  shell('svc', 'data', 'disable')
   expect(shell('settings', 'get', 'global', 'airplane_mode_on')).toBe('1')
   expect(adb('install', '-r', apk).toString()).toContain('Success')
   shell('am', 'force-stop', pkg)
