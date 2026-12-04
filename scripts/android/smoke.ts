@@ -25,6 +25,8 @@ const planned = new Game(ENDLESS_RULES)
 planned.start({ seed, mode: 'normal', pressure: 'standard' })
 const appTimeout = 45_000
 const buildTools = join(process.env.ANDROID_HOME ?? '', 'build-tools/35.0.0')
+const screen = process.env.DROP_ANDROID_TEST_SCREEN ?? '1080x2340'
+const density = process.env.DROP_ANDROID_TEST_DENSITY ?? '420'
 
 function metadata(path: string) {
   const inspect = (tool: string, ...args: string[]) =>
@@ -156,17 +158,24 @@ try {
     expect(candidate.build).not.toBe(baseline.build)
     expect(candidate.code).toBeGreaterThanOrEqual(baseline.code)
   }
-  shell('wm', 'size', '1080x2340')
-  shell('wm', 'density', '420')
+  shell('wm', 'size', screen)
+  shell('wm', 'density', density)
   shell('input', 'keyevent', '82')
   shell('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed')
   shell('cmd', 'connectivity', 'airplane-mode', 'enable')
   expect(shell('settings', 'get', 'global', 'airplane_mode_on')).toBe('1')
+  const cutout = 'com.android.internal.display.cutout.emulation.hole'
+  const hasCutoutOverlay = shell('cmd', 'overlay', 'list', 'android').includes(cutout)
+  if (hasCutoutOverlay) shell('cmd', 'overlay', 'enable-exclusive', '--category', cutout)
   expect(adb('install', '-r', earlier ?? apk).toString()).toContain('Success')
   shell('am', 'force-stop', pkg)
   const { page, shellLaunchMs, readyMs } = await open()
   expect(new URL(page.url()).hostname).toBe('localhost')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  if (hasCutoutOverlay) {
+    await expect.poll(() => page.locator('html').evaluate(element =>
+      parseFloat(getComputedStyle(element).getPropertyValue('--native-safe-top')))).toBeGreaterThan(0)
+  }
   expect(await page.evaluate(async () => !('serviceWorker' in navigator) ||
     (await navigator.serviceWorker.getRegistrations()).length === 0)).toBe(true)
 
@@ -207,6 +216,13 @@ try {
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
   shell('input', 'keyevent', '3')
   shell('am', 'start', '-W', '-n', component)
+  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
+  shell('input', 'keyevent', '4')
+  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  shell('input', 'keyevent', '223')
+  await expect.poll(() => shell('dumpsys', 'power'), { timeout: 15_000 }).toMatch(/mWakefulness=Asleep/)
+  shell('input', 'keyevent', '224')
+  shell('wm', 'dismiss-keyguard')
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
@@ -331,9 +347,35 @@ try {
     element.textContent, ...Array.from(element.querySelectorAll('[aria-label]'), child => child.getAttribute('aria-label')),
   ].join(' '))).not.toMatch(/[\uac00-\ud7a3]/)
   expect(nativeSnapshot()).toBe(persisted)
+  shell('input', 'keyevent', '4')
+  await expect(restarted.getByRole('dialog', { name: 'Settings' })).toBeHidden()
+  const afterUpdate = await restarted.evaluateHandle(fixedSeed => {
+    const status = { cameo: false }
+    const random = crypto.getRandomValues.bind(crypto)
+    crypto.getRandomValues = function (values) {
+      if (values instanceof Uint32Array && values.length === 1) { values[0] = fixedSeed; return values }
+      return random(values)
+    }
+    Math.random = () => 0
+    new MutationObserver(() => { status.cameo ||= Boolean(document.querySelector('.mischievous-block')) })
+      .observe(document.querySelector('.stage')!, { childList: true })
+    return status
+  }, seed)
+  await tap(restarted, restarted.getByRole('button', { name: 'PLAY', exact: true }))
+  planned.start({ seed, mode: 'normal', pressure: 'standard' })
+  await drop(restarted)
+  await expect(restarted.locator('#score')).toHaveText('1')
+  advancePlan()
+  await aim(restarted, 295)
+  await drop(restarted)
+  await expect(restarted.locator('#result-score')).toHaveText('1')
+  expect(await afterUpdate.evaluate(status => status.cameo)).toBe(false)
+  await afterUpdate.dispose()
+  await expect.poll(() => nativeSnapshot().replaceAll('&quot;', '"')).toContain(`"${CAMEO_KEY}":"9"`)
 
   const proof = { platform: 'Android Emulator', sdk: shell('getprop', 'ro.build.version.sdk'), shellLaunchMs, readyMs,
-    longViewport: '1080×2340', offlineScore: 10, recordPreferencesCooldownRetained: true,
+    longViewport: screen, density, cutoutOverlay: hasCutoutOverlay, screenLockPause: true,
+    offlineScore: 10, recordPreferencesCooldownRetained: true,
     install: earlier ? 'distinct APKs with the same certificate' : 'same signed APK', candidate, baseline,
     shareChooser: true, shareCancellationCleaned: true, png: '1080×1350', appLanguage: 'en',
     nativeHapticsCalls: 11, audioOscillators: true }
