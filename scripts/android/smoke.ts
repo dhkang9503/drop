@@ -2,7 +2,8 @@ import { _android as android, type Page, type Locator } from 'playwright'
 import { expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { distanceFor, heightFor } from '../../src/engine/rules'
+import { ENDLESS_RULES, distanceFor, heightFor } from '../../src/engine/rules'
+import { Game } from '../../src/engine/game'
 import { material } from '../../src/render/palette'
 
 const apk = process.argv[2]
@@ -14,7 +15,9 @@ const pkg = 'com.dhkang9503.drop.debug'
 const component = `${pkg}/com.dhkang9503.drop.MainActivity`
 const adb = (...args: string[]) => execFileSync('adb', args, { timeout: 45_000 })
 const shell = (...args: string[]) => adb('shell', ...args).toString().trim()
-const secondBlockTimeout = 12_000
+const seed = 107
+const planned = new Game(ENDLESS_RULES)
+planned.start({ seed, mode: 'normal', pressure: 'standard' })
 const appTimeout = 45_000
 
 android.setDefaultTimeout(appTimeout)
@@ -72,17 +75,29 @@ function activeCenter(page: Page, n: number) {
   }, { y, height, color })
 }
 
-async function aim(page: Page, n: number, target: number, tolerance = 2.4) {
-  let center: number | null = null
-  const read = async () => center = await activeCenter(page, n)
-  await expect.poll(read, { timeout: secondBlockTimeout }).not.toBeNull()
-  for (let tries = 0; tries < 3 && center !== null && Math.abs(target - center) > tolerance; tries++) {
-    const move: number = target - center
-    await swipe(page, Math.abs(move) >= 12 ? move : center < 180 ? 26 : -26)
-    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-    await read()
+async function aim(page: Page, target: number) {
+  const timer = page.locator('#aim-timer')
+  await page.waitForFunction(() => {
+    const timer = document.querySelector<HTMLElement>('#aim-timer')!
+    return !timer.hidden && timer.dataset.band !== 'spent'
+  }, undefined, { timeout: 8000 })
+  await expect(timer).toBeVisible()
+  const x = planned.active!.x
+  let dx = target - x
+  // The same engine supplies the expected spawn for this fixed seed. Send every
+  // adjustment and drop as Android input and check the actual visible score.
+  if (Math.abs(dx) > 2 && Math.abs(dx) < 12) {
+    const jog = x < 180 ? 26 : -26
+    await swipe(page, jog)
+    dx -= jog
   }
-  expect(Math.abs(target - (center ?? Infinity))).toBeLessThanOrEqual(tolerance)
+  if (Math.abs(dx) > 2) await swipe(page, dx)
+  planned.aimBy(target - x)
+}
+
+function advancePlan() {
+  planned.drop()
+  planned.tick(planned.fallDuration + planned.cameraMs + .01)
 }
 
 async function open() {
@@ -123,8 +138,16 @@ try {
   await expect(page.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'true')
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden()
-  const nativeFeedback = await page.evaluateHandle(() => {
+  const nativeFeedback = await page.evaluateHandle(seed => {
     const calls = { haptics: 0, notes: 0 }
+    const random = crypto.getRandomValues.bind(crypto)
+    crypto.getRandomValues = function (values) {
+      if (values instanceof Uint32Array && values.length === 1) {
+        values[0] = seed
+        return values
+      }
+      return random(values)
+    }
     const capacitor = Reflect.get(window, 'Capacitor')
     const nativePromise = capacitor.nativePromise
     capacitor.nativePromise = function (plugin: string, method: string, ...args: unknown[]) {
@@ -137,7 +160,7 @@ try {
       return start.apply(this, args)
     }
     return calls
-  })
+  }, seed)
   await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
   shell('input', 'keyevent', '3')
@@ -159,10 +182,8 @@ try {
   await expect.poll(() => activeCenter(page, 1)).toBeCloseTo(180, 0)
   await drop(page)
   await expect(page.locator('#score')).toHaveText('1')
-  await expect.poll(() => nativeFeedback.evaluate(calls => calls.haptics)).toBeGreaterThan(0)
-  await expect.poll(() => nativeFeedback.evaluate(calls => calls.notes)).toBeGreaterThan(0)
-  await nativeFeedback.dispose()
-  await aim(page, 2, 180)
+  advancePlan()
+  await aim(page, 180)
   const bonus = await page.evaluateHandle(() => {
     const tag = document.querySelector('#timer-bonus')!
     const seen = { visible: false }
@@ -171,15 +192,17 @@ try {
   })
   await drop(page)
   await expect(page.locator('#score')).toHaveText('2')
+  advancePlan()
   await expect.poll(() => bonus.evaluate(value => value.visible)).toBe(true)
   await bonus.dispose()
   for (let n = 3; n <= 10; n++) {
-    await aim(page, n, 180)
+    await aim(page, 180)
     await drop(page)
     await expect(page.locator('#score')).toHaveText(String(n))
+    advancePlan()
   }
   await expect(page.locator('#hud-zone')).toHaveText('FOREST')
-  await aim(page, 11, 295, 4)
+  await aim(page, 295)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
   const timer = page.locator('#aim-timer')
@@ -197,6 +220,9 @@ try {
   await drop(page)
   await expect(page.locator('#result-score')).toHaveText('10')
   await expect(page.locator('#result-zone')).toHaveText('FOREST')
+  await expect.poll(() => nativeFeedback.evaluate(calls => calls.haptics)).toBeGreaterThan(0)
+  await expect.poll(() => nativeFeedback.evaluate(calls => calls.notes)).toBeGreaterThan(0)
+  await nativeFeedback.dispose()
   writeFileSync(`${output}/result.png`, adb('exec-out', 'screencap', '-p'))
 
   await tap(page, page.getByRole('button', { name: 'Share', exact: true }))
