@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       artifact: ${{ steps.package.outputs.artifact }}
@@ -41,7 +41,7 @@ jobs:
           cache: gradle
       - run: npm ci
       - run: npm run lint && npm run typecheck && npm test
-      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - run: bash scripts/android/ci-sdk.sh 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - run: npm run android:sync
       - name: Assemble test APK
         working-directory: android
@@ -99,7 +99,7 @@ jobs:
 
   android-smoke:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
@@ -112,17 +112,27 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: work/android-apk
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash scripts/android/ci-sdk.sh 'platform-tools' 'emulator' 'system-images;android-36;google_apis;x86_64'
       - name: Start Android 16 emulator
         run: |
           set -euo pipefail
           mkdir -p work/android-smoke
-          sudo chmod a+rw /dev/kvm
-          sdkmanager emulator 'system-images;android-36;google_apis;x86_64'
+          acceleration=on
+          if [[ -c /dev/kvm ]]; then
+            sudo chmod a+rw /dev/kvm
+          else
+            acceleration=off
+            export ANDROID_I_WANT_MY_TCG=yes
+          fi
           echo no | avdmanager create avd --name drop-ci --package 'system-images;android-36;google_apis;x86_64' --force
           adb start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd drop-ci -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > work/android-smoke/emulator.log 2>&1 &
-          timeout 420 adb wait-for-device
-          timeout 420 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -qx 1; do sleep 3; done'
+          nohup "$ANDROID_HOME/emulator/emulator" -avd drop-ci -accel "$acceleration" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > work/android-smoke/emulator.log 2>&1 &
+          timeout 600 adb wait-for-device
+          timeout 900 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -qx 1; do sleep 3; done'
       - name: Play, share and reinstall offline on Android
         run: npx tsx scripts/android/smoke.ts work/android-apk/*.apk work/android-smoke
       - name: Collect Android log
