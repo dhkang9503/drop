@@ -165,8 +165,9 @@ try {
   shell('cmd', 'connectivity', 'airplane-mode', 'enable')
   expect(shell('settings', 'get', 'global', 'airplane_mode_on')).toBe('1')
   const cutout = 'com.android.internal.display.cutout.emulation.hole'
-  const hasCutoutOverlay = shell('cmd', 'overlay', 'list', 'android').includes(cutout)
-  if (hasCutoutOverlay) shell('cmd', 'overlay', 'enable-exclusive', '--category', cutout)
+  const hasCutoutOverlay = process.env.DROP_ANDROID_TEST_CUTOUT !== 'off' &&
+    shell('cmd', 'overlay', 'list', 'android').includes(cutout)
+  if (hasCutoutOverlay) shell('cmd', 'overlay', 'enable-exclusive', '--user', '0', '--category', cutout)
   expect(adb('install', '-r', earlier ?? apk).toString()).toContain('Success')
   shell('am', 'force-stop', pkg)
   const { page, shellLaunchMs, readyMs } = await open()
