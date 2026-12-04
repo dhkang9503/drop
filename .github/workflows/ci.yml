@@ -24,7 +24,7 @@ jobs:
       - run: npm run test:e2e
       - run: npm run build
       - run: npm run test:production
-      - run: npm run stress && npm run sim:v2 && npm run sim:journey && npm run sim:pressure
+      - run: npm run stress && npm run sim:v7
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:

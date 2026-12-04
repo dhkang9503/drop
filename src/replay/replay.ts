@@ -1,7 +1,7 @@
 import { Game, type Session } from '../engine/game'
 import { JOURNEY_LENGTH, JOURNEY_RULES, JOURNEY_VERSION, STAGE_CLEAR_MS, STAGE_SIZE, type Choice } from '../engine/journey'
-import { CLOCK_EPSILON, PRESSURE_RULES, PRESSURE_VERSION, validPressure, type DropTiming, type Pressure } from '../engine/pressure'
-import { RULE_VERSION, V1_RULES, WIDTH, type RuleVersion } from '../engine/rules'
+import { CLOCK_EPSILON, PRESSURE_RULES, PRESSURE_VERSION, validPressure, type DropTiming } from '../engine/pressure'
+import { ENDLESS_RULES, ENDLESS_VERSION, RULE_VERSION, V1_RULES, WIDTH, type RuleVersion } from '../engine/rules'
 
 export type Move = { x: number; at: number }
 export type Drop = Move & { moves: Move[]; timing?: DropTiming }
@@ -16,7 +16,7 @@ export type LiveReplay = {
 
 export const stats = (game: Game): Result => ({
   score: game.score, height: game.height, perfect: game.perfect,
-  maxStreak: game.maxStreak, ...(game.rules.version === 1 ? {} : { style: game.style }), failed: game.landing?.grade === 'FAIL',
+  maxStreak: game.maxStreak, ...(game.rules.version === 1 || game.isEndless ? {} : { style: game.style }), failed: game.landing?.grade === 'FAIL',
 })
 
 export class Recorder {
@@ -70,10 +70,11 @@ export class Playback {
   private observed?: { x: number; at: number; timing?: DropTiming }
 
   constructor(readonly replay: Replay, private readonly liveAimAt?: number) {
-    const timed = replay.version === PRESSURE_VERSION
-    if (!timed && (replay.version === JOURNEY_VERSION) !== (replay.session.mode === 'journey')) throw new Error('Replay mode and rules mismatch')
-    if (![1, RULE_VERSION, JOURNEY_VERSION, PRESSURE_VERSION].includes(replay.version)) throw new Error('Unsupported replay rules')
-    this.game = new Game(timed ? PRESSURE_RULES : replay.version === 1 ? V1_RULES : replay.version === JOURNEY_VERSION ? JOURNEY_RULES : undefined)
+    if (replay.version !== PRESSURE_VERSION && (replay.version === JOURNEY_VERSION) !== (replay.session.mode === 'journey')) throw new Error('Replay mode and rules mismatch')
+    if (replay.version === ENDLESS_VERSION && replay.session.mode !== 'normal') throw new Error('Replay mode and rules mismatch')
+    if (![1, RULE_VERSION, JOURNEY_VERSION, PRESSURE_VERSION, ENDLESS_VERSION].includes(replay.version)) throw new Error('Unsupported replay rules')
+    this.game = new Game(replay.version === ENDLESS_VERSION ? ENDLESS_RULES : replay.version === PRESSURE_VERSION ? PRESSURE_RULES
+      : replay.version === 1 ? V1_RULES : replay.version === JOURNEY_VERSION ? JOURNEY_RULES : undefined)
     this.game.start(replay.session)
     this.game.onDrop = (x, at, timing) => { this.observed = { x, at, timing } }
   }
@@ -179,19 +180,21 @@ export function sameResult(a: Result, b: Result) {
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const uint = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 export function validReplay(value: unknown): value is Replay {
-  if (!record(value) || (value.version !== 1 && value.version !== RULE_VERSION && value.version !== JOURNEY_VERSION && value.version !== PRESSURE_VERSION) || !record(value.session) ||
+  if (!record(value) || (value.version !== 1 && value.version !== RULE_VERSION && value.version !== JOURNEY_VERSION && value.version !== PRESSURE_VERSION && value.version !== ENDLESS_VERSION) || !record(value.session) ||
       !record(value.result) || !Array.isArray(value.drops)) return false
   const { session, result, drops } = value
-  const timed = value.version === PRESSURE_VERSION
+  const endless = value.version === ENDLESS_VERSION
+  const timed = endless || value.version === PRESSURE_VERSION
   const journey = session.mode === 'journey'
-  if ((journey && value.version !== JOURNEY_VERSION && !timed) || (!journey && value.version === JOURNEY_VERSION) ||
+  if ((endless && (session.mode !== 'normal' || session.historical !== undefined)) ||
+      (journey && value.version !== JOURNEY_VERSION && !timed) || (!journey && value.version === JOURNEY_VERSION) ||
       (timed && (!validPressure(session.pressure) || (session.grace !== undefined && typeof session.grace !== 'boolean') ||
           (session.grace === true && session.mode === 'daily') || (session.historical !== undefined && !uint(session.historical))))) return false
   if ((journey ? session.mode !== 'journey' : session.mode !== 'normal' && session.mode !== 'daily') || !uint(session.seed) || session.seed > 0xffffffff ||
       (session.best !== undefined && !uint(session.best)) ||
       (session.mode === 'daily' && (typeof session.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(session.day)))) return false
   if (![result.score, result.height, result.perfect, result.maxStreak].every(uint) ||
-      (value.version !== 1 ? !uint(result.style) : result.style !== undefined) ||
+      (value.version !== 1 && !endless ? !uint(result.style) : result.style !== undefined) ||
       typeof result.failed !== 'boolean' || drops.length !== Number(result.score) + Number(result.failed)) return false
   if (journey) {
     if (!Array.isArray(value.gates) || Number(result.score) > JOURNEY_LENGTH) return false
@@ -247,33 +250,4 @@ function validLive(value: unknown): value is LiveReplay {
   const pending = value.pending
   return pending === undefined || (record(pending) && isMove(pending) && pending.at >= previous && pending.at <= end &&
     validTiming(pending.timing, true, pending.at) && Array.isArray(pending.moves) && pending.moves.every(isMove))
-}
-
-// Historical placements retain their original rules and positions before the first timed block.
-export function migrateCheckpoint(old: Replay, pressure: Pressure) {
-  if (old.result.failed || old.version === PRESSURE_VERSION) throw new Error('Invalid historical checkpoint')
-  const session = { ...old.session, pressure, historical: old.result.score }
-  const game = new Game(PRESSURE_RULES)
-  const recorder = new Recorder(session)
-  game.start(session)
-  game.onDrop = (x, at, timing) => recorder.drop(x, at, timing)
-  game.onGate = (kind, at) => recorder.gate(kind, at)
-  const choices = (old.gates ?? []).filter(gate => gate.kind !== 'skip')
-  let choice = 0
-  let replay = recorder.confirmed(game)
-  game.onLanding = () => { replay = recorder.confirmed(game) }
-  for (const drop of old.drops) {
-    if (game.phase === 'STAGE_CLEAR') game.skipClear()
-    if (game.phase === 'CHOOSING') {
-      const gate = choices[choice++]
-      if (!gate || gate.kind === 'skip') throw new Error('Missing historical choice')
-      game.choose(gate.kind)
-    }
-    if (game.phase !== 'AIMING' || !game.active) throw new Error('Invalid historical placement')
-    game.aimBy(drop.x - game.active.x)
-    game.drop()
-    game.tick(game.fallDuration + game.cameraMs + 1e-7)
-  }
-  if (!sameResult(replay.result, old.result)) throw new Error('Historical result mismatch')
-  return replay
 }

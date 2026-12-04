@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { CROSSFADE_SECONDS, MUSIC_BPM } from '../../src/audio/music'
 import { preparePractice } from '../../src/engine/practice'
 import { windPalette, windSignal } from '../../src/render/wind'
-import { experimentFrom } from '../../src/storage/experiments'
-import { Store } from '../../src/storage/store'
 
 describe('sound and clarity', () => {
   it('shows and plays the same wind strength and direction without changing the flight', () => {
@@ -50,15 +48,4 @@ describe('sound and clarity', () => {
     expect(CROSSFADE_SECONDS).toBeLessThanOrEqual(2)
   })
 
-  it('leaves legacy mute and haptics intact and validates saved mixer volumes', () => {
-    const data = new Map([['drop.profile', JSON.stringify({ version: 0, settings: { muted: true, vibration: false } })]])
-    const driver = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) } }
-    const experiment = experimentFrom('')
-    const inherited = new Store(driver, undefined, experiment)
-    expect(inherited.profile.settings).toEqual({ sound: false, vibration: false, musicVolume: 35, effectsVolume: 80 })
-    inherited.profile.settings.musicVolume = 57
-    inherited.profile.settings.effectsVolume = 120
-    inherited.save()
-    expect(new Store(driver, undefined, experiment).profile.settings).toEqual({ sound: false, vibration: false, musicVolume: 57, effectsVolume: 100 })
-  })
 })

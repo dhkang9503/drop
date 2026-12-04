@@ -1,28 +1,33 @@
 import { randomAt } from './random'
-import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, fallMs, GRAVITY,
+import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, ENDLESS_VERSION, endlessZone, fallMs, GRAVITY,
   landingWindow, overlapFor, WIDTH, widthFor, ZONES, zoneFor } from './rules'
 
 type WindProfile = readonly [low: number, high: number, chance: number]
 const WIND = [
   [0, 0, 0], [0, 0, 0], [6, 16, .4], [12, 24, .65], [8, 24, .6], [12, 30, .8],
 ] as const
+export const CALM = [0, 0, 0] as const
+export const WORLD_WIND = [CALM, CALM, [4, 11, .38], [7, 19, .52], [6, 20, .58], [9, 26, .72]] as const
 const GRAVITIES = { normal: GRAVITY, heavy: 4200, light: 2400 }
 const RESPONSE = { normal: 1, heavy: .75, light: 1.25 }
 const SIZES = { normal: 1, narrow: .8, wide: 1.12 }
 const MAX_FLIGHT_SECONDS = .7
 
 export function blockPlan(seed: number, n: number, under: Block | undefined, rules: Readonly<Rules>, weightOverride?: Weight) {
-  const zone = zoneFor(n)
-  const step = n - ZONES[zone].start
+  const endless = rules.version === ENDLESS_VERSION
+  const zone = endless ? endlessZone(n - 1) : zoneFor(n)
+  const step = n - (endless ? zone * 8 + 1 : ZONES[zone].start)
   const minimum = overlapFor(n, rules)
   const sizeRoll = randomAt(seed, n * 8 + 1)
-  const size: Size = zone === 0 || (zone === 1 && step === 0) ? 'normal'
+  const size: Size = zone === 0 || ((endless || zone === 1) && step === 0) ? 'normal'
     : sizeRoll < .65 ? 'normal' : sizeRoll < .85 ? 'narrow' : 'wide'
   const width = sizedWidth(widthFor(n, rules) * SIZES[size], under, minimum)
   const roll = randomAt(seed, n * 8 + 2)
   const weight: Weight = weightOverride ?? (zone < 3 || step === 0 ? 'normal'
     : roll < .7 ? 'normal' : roll < .85 ? 'heavy' : 'light')
-  const flight = planFlight(seed, n, under, width, minimum, zone, step, weight, n === ZONES[2].start)
+  const flight = planFlight(seed, n, under, width, minimum, zone, step, weight,
+    endless ? zone === 2 && step === 1 : n === ZONES[2].start,
+    endless ? step === 0 ? CALM : WORLD_WIND[zone] : WIND[zone])
   return { width, size, flight }
 }
 

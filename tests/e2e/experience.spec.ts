@@ -2,10 +2,9 @@ import { test, expect } from '@playwright/test'
 import { TouchGame } from './touch'
 
 test('relative swipes, tap classification, locked fall, camera and restart', async ({ page }, info) => {
-  await page.goto('/?pressure=control&seed=107')
-  await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
+  await page.goto('/')
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
   const game = await TouchGame.attach(page)
-  await expect(page.getByText('좌우로 움직이고, 탭해서 떨어뜨리세요.')).toBeVisible()
 
   await game.aim(1, 247)
   await game.swipe(-9.5)
@@ -33,7 +32,6 @@ test('relative swipes, tap classification, locked fall, camera and restart', asy
   await game.event('touchStart', [point])
   await game.event('touchMove', [farPoint])
   await game.event('touchEnd')
-  await expect(page.locator('#hint')).toBeHidden()
   await game.score(1)
   await expect.poll(async () => (await game.blockAt(1, 514)) ?? 0).toBeGreaterThan(230)
   await expect.poll(() => game.aimX(2)).not.toBeNull()
@@ -42,16 +40,15 @@ test('relative swipes, tap classification, locked fall, camera and restart', asy
   await game.tap()
   await expect(page.locator('#result')).toBeVisible()
   await expect(page.locator('#result-score')).toHaveText('1')
-  await expect(page.locator('#result-height')).toHaveText('26')
   await page.screenshot({ path: info.outputPath('result.png') })
   await page.getByRole('button', { name: '다시 플레이' }).tap()
   await game.score(0)
   await expect.poll(() => game.aimX(1)).not.toBeNull()
 })
 
-test('perfect streak, close call and pause freezes the visible falling frame', async ({ page }, info) => {
-  await page.goto('/?pressure=control')
-  await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
+test('perfect streak, pause freezes the visible falling frame', async ({ page }, info) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
   const game = await TouchGame.attach(page)
   await game.tap()
   await page.getByRole('button', { name: '일시정지' }).tap()
@@ -68,6 +65,5 @@ test('perfect streak, close call and pause freezes the visible falling frame', a
   await expect(page.locator('#landing-combo')).toHaveText('COMBO ×3')
   await page.screenshot({ path: info.outputPath('perfect.png') })
   await game.place(5, 230)
-  await expect(page.locator('#feedback')).toHaveText('CLOSE CALL')
-  await page.screenshot({ path: info.outputPath('close-call.png') })
+
 })

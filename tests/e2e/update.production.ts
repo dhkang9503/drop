@@ -60,20 +60,20 @@ test('an installed browser receives the new entry on a normal navigation', async
     const regularTab = await context.newPage()
     const response = await regularTab.goto(release.url)
     expect(await response?.text()).toContain('<title>DROP deploy B</title>')
-    await expect(regularTab.getByRole('button', { name: /^JOURNEY/ })).toBeVisible()
+    await expect(regularTab.getByRole('button', { name: 'PLAY', exact: true })).toBeVisible()
     await regularTab.close()
   } finally {
     await release.close()
   }
 })
 
-test('a release applies on returning home without interrupting play or losing the offline checkpoint', async ({ page, context }, info) => {
+test('a release applies on returning home without interrupting play or losing the local score', async ({ page, context }, info) => {
   test.skip(info.project.name !== 'vite-preview', 'The same-origin release fixture runs once')
   const release = await releaseServer()
   try {
     await page.goto(release.url)
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
-    await page.getByRole('button', { name: 'CLASSIC', exact: true }).tap()
+    await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
     const touch = await TouchGame.attach(page)
     await touch.place(1, 180)
 
@@ -90,13 +90,15 @@ test('a release applies on returning home without interrupting play or losing th
     await page.getByRole('button', { name: '일시정지' }).tap()
     await page.getByRole('button', { name: '홈으로' }).tap()
     await expect(page).toHaveTitle('DROP deploy B')
-    await expect(page.locator('#home-best')).toHaveText('2')
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
     await context.setOffline(true)
     await page.reload()
     await expect(page).toHaveTitle('DROP deploy B')
-    await page.getByRole('button', { name: '이어서 플레이' }).tap()
-    await touch.score(2)
+    await page.getByRole('button', { name: '기록', exact: true }).tap()
+    await expect(page.locator('#all-best')).toHaveText('2')
+    await page.getByRole('button', { name: '기록 닫기' }).tap()
+    await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+    await touch.score(0)
   } finally {
     await release.close()
   }

@@ -207,12 +207,3 @@ export function paintAurora(c: CanvasRenderingContext2D, ms: number, opacity = 1
   }
   c.restore()
 }
-
-export function postcard(canvas: HTMLCanvasElement, world: number, width = 720) {
-  canvas.width = width
-  canvas.height = width * H / W
-  const c = canvas.getContext('2d')!
-  c.scale(width / W, width / W)
-  paintBackground(c, world)
-  if (world === 3) paintAurora(c, 620)
-}
