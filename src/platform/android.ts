@@ -19,6 +19,7 @@ const device = registerPlugin<{
   addListener: {
     (name: 'safeAreaChanged', listener: (insets: Insets) => void): Promise<PluginListenerHandle>
     (name: 'audioInterrupted', listener: () => void): Promise<PluginListenerHandle>
+    (name: 'screenOff', listener: () => void): Promise<PluginListenerHandle>
   }
 }>('DropDevice')
 
@@ -94,6 +95,7 @@ export async function androidPlatform(): Promise<Platform> {
         // A quick Home-and-return or interruption can pause the Activity without stopping it.
         handle(App.addListener('pause', pause))
         handle(App.addListener('appStateChange', ({ isActive }) => { if (!isActive) pause() }))
+        handle(device.addListener('screenOff', pause))
         handle(App.addListener('backButton', () => { if (!events.back()) handle(App.minimizeApp()) }))
         handle(device.addListener('audioInterrupted', pause))
         handle(device.addListener('safeAreaChanged', next => { applyInsets(next); events.resize() }))

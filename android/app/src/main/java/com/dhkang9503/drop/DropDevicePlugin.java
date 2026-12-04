@@ -45,6 +45,14 @@ public class DropDevicePlugin extends Plugin {
         }
     };
 
+    private final BroadcastReceiver displayOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) return;
+            abandonAudio();
+            notifyListeners("screenOff", new JSObject(), true);
+        }
+    };
+
     @Override
     public void load() {
         audio = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
@@ -57,6 +65,8 @@ public class DropDevicePlugin extends Plugin {
             ViewCompat.requestApplyInsets(decor);
             ContextCompat.registerReceiver(getContext(), audioUnplugged,
                 new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_EXPORTED);
+            ContextCompat.registerReceiver(getContext(), displayOff,
+                new IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED);
             receiverRegistered = true;
         });
     }
@@ -124,7 +134,10 @@ public class DropDevicePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        if (receiverRegistered) getContext().unregisterReceiver(audioUnplugged);
+        if (receiverRegistered) {
+            getContext().unregisterReceiver(displayOff);
+            getContext().unregisterReceiver(audioUnplugged);
+        }
         super.handleOnDestroy();
     }
 
