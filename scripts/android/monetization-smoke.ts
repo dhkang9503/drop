@@ -2,8 +2,6 @@ import { _android as android, type Locator, type Page } from 'playwright'
 import { expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { Game } from '../../src/engine/game'
-import { ENDLESS_RULES } from '../../src/engine/rules'
 
 const [apk, output = 'work/android-monetization'] = process.argv.slice(2)
 if (!apk) throw new Error('Usage: tsx scripts/android/monetization-smoke.ts <debug.apk> [output-directory]')
@@ -40,13 +38,6 @@ async function tap(page: Page, locator: Locator) {
 
 async function verifyBanner() {
   const page = await open()
-  await page.evaluate(() => {
-    const original = crypto.getRandomValues.bind(crypto)
-    crypto.getRandomValues = function (values) {
-      if (values instanceof Uint32Array && values.length === 1) { values[0] = 107; return values }
-      return original(values)
-    }
-  })
   const viewport = page.locator('.viewport')
   await expect(page.locator('.native-ad-space')).toBeHidden()
   await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
@@ -58,22 +49,13 @@ async function verifyBanner() {
 
   const stage = (await page.locator('.stage').boundingBox())!
   const ratio = await page.evaluate(() => devicePixelRatio)
-  const point = (x: number, y: number) => [String(Math.round((stage.x + stage.width * x / 360) * ratio)),
-    String(Math.round((stage.y + stage.height * y / 640) * ratio))]
-  shell('input', 'tap', ...point(180, 330))
+  shell('input', 'tap', String(Math.round((stage.x + stage.width / 2) * ratio)),
+    String(Math.round((stage.y + stage.height * .51) * ratio)))
   await expect(page.locator('#score')).toHaveText('1')
-  const game = new Game(ENDLESS_RULES)
-  game.start({ seed: 107, mode: 'normal', pressure: 'standard' })
-  game.drop()
-  game.tick(game.fallDuration + game.cameraMs + .01)
   await expect(page.locator('#aim-timer')).toBeVisible()
-  const dx = 295 - game.active!.x
-  if (Math.abs(dx) > 2) {
-    const x = dx < 0 ? 335 : 25
-    shell('input', 'swipe', ...point(x, 290), ...point(x + dx, 290), '130')
-  }
   writeFileSync(`${output}/native-test-banner.png`, adb('exec-out', 'screencap', '-p'))
-  shell('input', 'tap', ...point(180, 330))
+  // Let the live aiming timer expire so the result transition is independent of the next spawn.
+  await expect(page.locator('#result')).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('#result-score')).toHaveText('1')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
   await expect(page.locator('.native-ad-space')).toBeVisible()
