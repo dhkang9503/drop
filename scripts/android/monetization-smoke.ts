@@ -48,9 +48,22 @@ async function verifyBanner() {
   await tap(page, page.getByRole('button', { name: 'Resume', exact: true }))
 
   const stage = (await page.locator('.stage').boundingBox())!
+  const slot = (await page.locator('.native-ad-space').boundingBox())!
   const ratio = await page.evaluate(() => devicePixelRatio)
   const x = (fraction: number) => String(Math.round((stage.x + stage.width * fraction) * ratio))
   const y = String(Math.round((stage.y + stage.height * .51) * ratio))
+  const adY = String(Math.round((slot.y + 32 + 25) * ratio))
+  const touches = await page.locator('.stage').evaluateHandle(element => {
+    const received = { starts: 0 }
+    element.addEventListener('pointerdown', () => { received.starts++ })
+    return received
+  })
+  shell('input', 'swipe', x(.5), y, x(.5), adY, '180')
+  shell('input', 'swipe', x(.5), adY, x(.5), y, '180')
+  await expect.poll(() => touches.evaluate(received => received.starts)).toBe(1)
+  await touches.dispose()
+  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  await expect(page.locator('#score')).toHaveText('0')
   shell('input', 'tap', x(.5), y)
   await expect(page.locator('#score')).toHaveText('1')
   await expect(page.locator('#aim-timer')).toBeVisible()

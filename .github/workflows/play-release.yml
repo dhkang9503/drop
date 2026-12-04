@@ -1,0 +1,116 @@
+name: DROP Play Bundle
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/play-release.yml'
+      - 'android/**'
+      - 'android-release.json'
+      - 'scripts/android/**'
+
+permissions:
+  contents: read
+
+jobs:
+  release-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: npm ci
+      - run: npm run android:sync
+      - run: bash scripts/android/ci-sdk.sh 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Require real release configuration
+        run: |
+          bash -n scripts/android/bundletool.sh
+          bash -n scripts/android/verify-upload-signature.sh
+          python3 -m py_compile scripts/android/verify-release.py
+          guard="$RUNNER_TEMP/drop-release-guard.log"
+          if (cd android && ./gradlew --no-daemon :app:preReleaseBuild) > "$guard" 2>&1; then
+            echo 'The release configuration gate did not stop an unconfigured build.'
+            exit 1
+          fi
+          grep -F 'Configure the Play upload keystore' "$guard" || { cat "$guard"; exit 1; }
+
+  play-bundle:
+    if: github.event_name == 'workflow_dispatch'
+    needs: release-guard
+    environment: play-upload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: npm ci
+      - run: npm run lint && npm run typecheck && npm test
+      - run: bash scripts/android/ci-sdk.sh 'platforms;android-36' 'build-tools;35.0.0'
+      - run: npm run android:sync
+      - run: bash scripts/android/bundletool.sh "$RUNNER_TEMP/bundletool.jar"
+      - name: Build and verify upload-signed AAB
+        id: package
+        env:
+          DROP_ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.DROP_ANDROID_UPLOAD_KEYSTORE_B64 }}
+          DROP_ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.DROP_ANDROID_UPLOAD_STORE_PASSWORD }}
+          DROP_ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.DROP_ANDROID_UPLOAD_KEY_ALIAS }}
+          DROP_ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.DROP_ANDROID_UPLOAD_KEY_PASSWORD }}
+          DROP_ANDROID_UPLOAD_CERT_SHA256: ${{ vars.DROP_ANDROID_UPLOAD_CERT_SHA256 }}
+          DROP_ANDROID_DEBUG_CERT_SHA256: ${{ vars.DROP_ANDROID_DEBUG_CERT_SHA256 }}
+          DROP_ADMOB_APP_ID: ${{ vars.DROP_ADMOB_APP_ID }}
+          DROP_ADMOB_BANNER_ID: ${{ vars.DROP_ADMOB_BANNER_ID }}
+          DROP_PLAY_BILLING_PUBLIC_KEY: ${{ vars.DROP_PLAY_BILLING_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          : "${DROP_ANDROID_UPLOAD_KEYSTORE_B64:?Configure the Play upload keystore}"
+          : "${DROP_ANDROID_UPLOAD_STORE_PASSWORD:?Configure the Play upload store password}"
+          : "${DROP_ANDROID_UPLOAD_KEY_ALIAS:?Configure the Play upload alias}"
+          : "${DROP_ANDROID_UPLOAD_KEY_PASSWORD:?Configure the Play upload key password}"
+          : "${DROP_ADMOB_APP_ID:?Configure the verified AdMob App ID}"
+          : "${DROP_ADMOB_BANNER_ID:?Configure the verified AdMob banner ID}"
+          : "${DROP_PLAY_BILLING_PUBLIC_KEY:?Configure the Play Billing RSA public key}"
+          [[ "$DROP_ANDROID_UPLOAD_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || {
+            echo 'Configure the Play upload certificate SHA-256 pin.'; exit 1;
+          }
+          umask 077
+          export DROP_ANDROID_UPLOAD_KEYSTORE
+          DROP_ANDROID_UPLOAD_KEYSTORE=$(mktemp "$RUNNER_TEMP/drop-upload.XXXXXXXX")
+          trap 'rm -f -- "$DROP_ANDROID_UPLOAD_KEYSTORE"' EXIT
+          printf '%s' "$DROP_ANDROID_UPLOAD_KEYSTORE_B64" | base64 --decode > "$DROP_ANDROID_UPLOAD_KEYSTORE"
+          unset DROP_ANDROID_UPLOAD_KEYSTORE_B64
+          export ORG_GRADLE_PROJECT_dropAdMobAppId="$DROP_ADMOB_APP_ID"
+          export ORG_GRADLE_PROJECT_dropAdMobBannerId="$DROP_ADMOB_BANNER_ID"
+          export ORG_GRADLE_PROJECT_dropPlayBillingPublicKey="$DROP_PLAY_BILLING_PUBLIC_KEY"
+          (cd android && ./gradlew --no-daemon :app:bundleRelease)
+          version=$(node -p 'require("./android-release.json").version')
+          artifact="DROP-$version-${GITHUB_SHA:0:7}-play"
+          output=work/play-bundle
+          mkdir -p "$output"
+          bundle="$output/$artifact.aab"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$bundle"
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$bundle"
+          bash scripts/android/verify-upload-signature.sh "$bundle" | tee "$output/signature.txt"
+          python3 scripts/android/verify-release.py "$RUNNER_TEMP/bundletool.jar" "$bundle" | tee "$output/package.txt"
+          (cd "$output" && sha256sum "$artifact.aab" > SHA256SUMS)
+          echo "name=$artifact" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: work/play-bundle/
+          if-no-files-found: error
+          retention-days: 30

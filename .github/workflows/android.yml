@@ -17,6 +17,10 @@ on:
         description: Capture Google Play screenshots from the running Android app
         type: boolean
         default: false
+      run_soak:
+        description: Repeat offline games on the emulator for five minutes
+        type: boolean
+        default: false
   push:
     paths:
       - 'android/**'
@@ -208,6 +212,7 @@ jobs:
         env:
           PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
           DROP_CAPTURE_STORE_SCREENS: ${{ inputs.capture_store_screens }}
+          DROP_RUN_ANDROID_SOAK: ${{ inputs.run_soak }}
         run: |
           set -euo pipefail
           shopt -s nullglob
