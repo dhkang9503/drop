@@ -13,6 +13,14 @@ on:
         description: Exercise the official AdMob test creative online
         type: boolean
         default: false
+      capture_store_screens:
+        description: Capture Google Play screenshots from the running Android app
+        type: boolean
+        default: false
+      run_soak:
+        description: Repeat offline games on the emulator for five minutes
+        type: boolean
+        default: false
   push:
     paths:
       - 'android/**'
@@ -31,7 +39,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: drop-android-${{ github.ref }}
+  group: drop-android-${{ github.ref }}-${{ github.event_name }}-${{ inputs.verify_test_banner && 'google' || 'offline' }}
   cancel-in-progress: true
 
 jobs:
@@ -177,8 +185,10 @@ jobs:
           ANDROID_IMAGE: ${{ inputs.verify_test_banner && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
         run: bash scripts/android/ci-sdk.sh 'platform-tools' 'build-tools;35.0.0' 'emulator' "$ANDROID_IMAGE"
       - name: Start Android 16 emulator
+        id: emulator
         env:
           ANDROID_IMAGE: ${{ inputs.verify_test_banner && 'system-images;android-36;google_apis;x86_64' || 'system-images;android-36;aosp_atd;x86_64' }}
+          DROP_ANDROID_TEST_HEIGHT: ${{ inputs.capture_store_screens && '1920' || '2340' }}
         run: |
           set -euo pipefail
           mkdir -p work/android-smoke
@@ -190,19 +200,29 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd --name drop-ci --package "$ANDROID_IMAGE" --force
           test -f "$ANDROID_AVD_HOME/drop-ci.ini"
+          config="$ANDROID_AVD_HOME/drop-ci.avd/config.ini"
+          sed -i -E '/^hw\.lcd\.(width|height|density)=/d' "$config"
+          printf '\n%s\n' 'hw.lcd.width=1080' "hw.lcd.height=$DROP_ANDROID_TEST_HEIGHT" 'hw.lcd.density=420' >> "$config"
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd drop-ci -accel "$acceleration" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > work/android-smoke/emulator.log 2>&1 &
           emulator_pid=$!
           trap 'tail -50 work/android-smoke/emulator.log' EXIT
           for attempt in $(seq 1 130); do
             kill -0 "$emulator_pid"
-            if timeout 4 adb -s emulator-5554 shell -T getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then exit 0; fi
+            if timeout 4 adb -s emulator-5554 shell -T getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then
+              # A launcher ANR dialog otherwise overlays the WebView and consumes the test's real touches.
+              timeout 30 adb -s emulator-5554 shell settings put global hide_error_dialogs 1
+              exit 0
+            fi
             sleep 5
           done
           exit 1
       - name: Play, share and verify data across offline APK updates
         env:
           PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
+          DROP_CAPTURE_STORE_SCREENS: ${{ inputs.capture_store_screens }}
+          DROP_RUN_ANDROID_SOAK: ${{ inputs.run_soak }}
+          DROP_ANDROID_TEST_SCREEN: ${{ inputs.capture_store_screens && '1080x1920' || '1080x2340' }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -218,6 +238,14 @@ jobs:
       - name: Verify the Google test banner and native Mock Billing
         if: ${{ !cancelled() && inputs.verify_test_banner }}
         run: npx tsx scripts/android/monetization-smoke.ts work/android-apk/*.apk work/android-smoke
+      - name: Check DROP for crashes and ANRs
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        run: |
+          timeout 20 adb -s emulator-5554 logcat -b events -d -s am_anr am_crash > work/android-smoke/app-process-events.txt
+          if grep -E 'am_(anr|crash):.*com\.dhkang9503\.drop\.debug([,:]|\])' work/android-smoke/app-process-events.txt; then
+            echo 'DROP crashed or stopped responding during the emulator tests.'
+            exit 1
+          fi
       - name: Collect Android log
         if: always()
         run: timeout 15 adb -s emulator-5554 logcat -d -t 2500 > work/android-smoke/logcat.txt || true

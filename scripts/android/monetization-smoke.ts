@@ -10,20 +10,29 @@ const pkg = 'com.dhkang9503.drop.debug'
 const adb = (...args: string[]) => execFileSync('adb', args, { timeout: args[0] === 'install' ? 150_000 : 60_000 })
 const shell = (...args: string[]) => adb('shell', ...args).toString().trim()
 const timeout = 60_000
+const play = (page: Page) => page.getByRole('button', { name: 'PLAY', exact: true })
 android.setDefaultTimeout(timeout)
 const [device] = await android.devices()
 if (!device) throw new Error('Android emulator is required')
 
+async function waitForHome(page: Page) {
+  await expect(play(page)).toBeVisible({ timeout })
+  await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
+    undefined, { timeout })
+}
+
 async function open(mock?: string) {
   shell('am', 'force-stop', pkg)
-  shell('am', 'start', '-n', `${pkg}/com.dhkang9503.drop.MainActivity`, ...(mock ? ['--es', 'drop_mock_billing', mock] : []))
+  const launch = shell('am', 'start', '-W', '-n', `${pkg}/com.dhkang9503.drop.MainActivity`,
+    ...(mock ? ['--es', 'drop_mock_billing', mock] : []))
+  expect(launch).toMatch(/Status:\s*ok/i)
   let pid = ''
   await expect.poll(() => {
     pid = shell(`pidof ${pkg} || true`).split(/\s+/)[0]
     return pid
   }, { timeout }).toMatch(/^\d+$/)
   const page = await (await device.webView({ socketName: `webview_devtools_remote_${pid}` })).page()
-  await expect(page.getByRole('button', { name: 'PLAY', exact: true })).toBeVisible({ timeout })
+  await waitForHome(page)
   return page
 }
 
@@ -36,42 +45,74 @@ async function tap(page: Page, locator: Locator) {
     String(Math.round((b.y + b.height / 2) * deviceRatio)))
 }
 
+async function tapUntilShown(page: Page, control: Locator, destination: Locator) {
+  await expect(async () => {
+    if (!await destination.isVisible()) await tap(page, control)
+    await expect(destination).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 async function verifyBanner() {
   const page = await open()
   const viewport = page.locator('.viewport')
-  await expect(page.locator('.native-ad-space')).toBeHidden()
-  await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
-  await expect(page.locator('.native-ad-space')).toBeVisible()
-  await tap(page, page.getByRole('button', { name: 'Pause', exact: true }))
-  // The attribute is set only by the native SDK's onAdLoaded callback.
+  const adSpace = page.locator('.native-ad-space')
+  await expect(adSpace).toBeHidden()
+
+  // Use the WebView clock for gameplay only. SDK loading and gestures still use
+  // the native emulator, so time spent waiting for an ad cannot drop a block.
+  const time = Date.now()
+  await page.clock.install({ time })
+  await page.reload()
+  await waitForHome(page)
+  await page.clock.pauseAt(time + 120_000)
+  await tapUntilShown(page, play(page), adSpace)
+  await page.clock.runFor(48)
+  await expect(page.locator('#score')).toHaveText('0')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '', { timeout: 90_000 })
-  await tap(page, page.getByRole('button', { name: 'Resume', exact: true }))
 
   const stage = (await page.locator('.stage').boundingBox())!
+  const slot = (await adSpace.boundingBox())!
   const ratio = await page.evaluate(() => devicePixelRatio)
   const x = (fraction: number) => String(Math.round((stage.x + stage.width * fraction) * ratio))
   const y = String(Math.round((stage.y + stage.height * .51) * ratio))
+  const adY = String(Math.round((slot.y + 32 + 25) * ratio))
   shell('input', 'tap', x(.5), y)
+  await page.clock.runFor(1500)
   await expect(page.locator('#score')).toHaveText('1')
   await expect(page.locator('#aim-timer')).toBeVisible()
-  // A full-width swipe reaches the right boundary from any valid second-block spawn.
-  shell('input', 'swipe', x(.08), y, x(.92), y, '150')
+  const touches = await page.locator('canvas.scene').evaluateHandle(element => {
+    const received = { starts: 0 }
+    element.addEventListener('pointerdown', () => { received.starts++ })
+    return received
+  })
+  shell('input', 'swipe', x(.5), y, x(.5), adY, '180')
+  shell('input', 'swipe', x(.5), adY, x(.5), y, '180')
+  await expect.poll(() => touches.evaluate(received => received.starts)).toBe(1)
+  await touches.dispose()
+  await page.clock.runFor(1000)
+  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  await expect(page.locator('#aim-timer')).toBeVisible()
+  await expect(page.locator('#score')).toHaveText('1')
   writeFileSync(`${output}/native-test-banner.png`, adb('exec-out', 'screencap', '-p'))
-  // The live timer drops the off-center block and takes the normal path into results.
-  await expect(page.locator('#result')).toBeVisible({ timeout: 20_000 })
+  // Move far from the first block and use a real tap to trigger the miss.
+  shell('input', 'swipe', x(.08), y, x(.92), y, '150')
+  shell('input', 'tap', x(.5), y)
+  await page.clock.runFor(2500)
+  await expect(page.locator('#result')).toBeVisible()
   await expect(page.locator('#result-score')).toHaveText('1')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
   await expect(page.locator('.native-ad-space')).toBeVisible()
-  console.log('The native Google test banner loaded and remained visible on the result screen.')
+  console.log('The native Google test banner stayed visible through results and kept cross-boundary touches out of the other view.')
 }
 
 async function verifyMockPurchase() {
   const mock = await open('success')
-  await tap(mock, mock.getByRole('button', { name: 'Settings', exact: true }))
+  const settings = mock.getByRole('dialog', { name: 'Settings' })
+  await tapUntilShown(mock, mock.getByRole('button', { name: 'Settings', exact: true }), settings)
   await tap(mock, mock.getByRole('button', { name: 'Test purchase', exact: true }))
   await expect(mock.locator('#buy-ads')).toHaveText('Purchased')
   await tap(mock, mock.getByRole('button', { name: 'Close', exact: true }))
-  await tap(mock, mock.getByRole('button', { name: 'PLAY', exact: true }))
+  await tapUntilShown(mock, play(mock), mock.locator('#score'))
   await expect(mock.locator('.native-ad-space')).toBeHidden()
   console.log('Native Mock Billing removed the banner area after a successful test purchase.')
 }

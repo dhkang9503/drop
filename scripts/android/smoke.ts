@@ -15,11 +15,20 @@ if (!apk) throw new Error('Usage: tsx scripts/android/smoke.ts <debug.apk> [outp
 const output = process.argv[3] ?? 'work/android-smoke'
 const earlier = process.argv[4]
 mkdirSync(output, { recursive: true })
+const storeScreens = join(output, 'play-store-screens')
+const captureStore = process.env.DROP_CAPTURE_STORE_SCREENS === 'true'
 
 const pkg = 'com.dhkang9503.drop.debug'
 const component = `${pkg}/com.dhkang9503.drop.MainActivity`
 const adb = (...args: string[]) => execFileSync('adb', args, { timeout: 45_000 })
 const shell = (...args: string[]) => adb('shell', ...args).toString().trim()
+async function captureStoreScreen(page: Page, name: string, settle = 180) {
+  if (!captureStore) return
+  // The WebView DOM can update before the emulator compositor presents that frame.
+  await page.waitForTimeout(settle)
+  mkdirSync(storeScreens, { recursive: true })
+  writeFileSync(join(storeScreens, `${name}.png`), adb('exec-out', 'screencap', '-p'))
+}
 const seed = 107
 const planned = new Game(ENDLESS_RULES)
 planned.start({ seed, mode: 'normal', pressure: 'standard' })
@@ -131,6 +140,8 @@ async function open() {
   const embedded = await device.webView({ socketName: `webview_devtools_remote_${pid}` })
   const page = await embedded.page()
   await page.getByRole('button', { name: 'PLAY', exact: true }).waitFor({ timeout: appTimeout })
+  await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
+    undefined, { timeout: appTimeout })
   return { page, shellLaunchMs: Number(launch.match(/TotalTime:\s*(\d+)/)?.[1] ?? 0), readyMs: Math.round(performance.now() - start) }
 }
 
@@ -142,11 +153,44 @@ async function openSettings(page: Page) {
   }).toPass({ timeout: 15_000 })
 }
 
+async function resumeFromBackground(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Pause' })
+  await expect(dialog).toBeVisible()
+  await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
+    undefined, { timeout: appTimeout })
+  await expect(async () => {
+    if (await dialog.isVisible()) await tap(page, dialog.getByRole('button', { name: 'Resume', exact: true }))
+    await expect(dialog).toBeHidden({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 async function verifyRecord(page: Page) {
   await tap(page, page.getByRole('button', { name: 'Records', exact: true }))
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeVisible()
   await expect(page.locator('#all-best')).toHaveText('10')
   await expect(page.locator('li[aria-current="date"]')).toHaveAccessibleName(/10 blocks · FOREST/)
+}
+
+async function playSoak(page: Page) {
+  const pid = shell('pidof', pkg)
+  const started = performance.now()
+  const pssKb = () => Number(shell('dumpsys', 'meminfo', pkg).match(/TOTAL PSS:\s*(\d+)/)?.[1]) || null
+  const initialPssKb = pssKb()
+  let games = 0
+  do {
+    await tap(page, page.getByRole('button', { name: 'Play again', exact: true }))
+    await expect(page.locator('#score')).toHaveText('0')
+    await drop(page)
+    await expect(page.locator('#score')).toHaveText('1')
+    await expect(page.locator('#aim-timer')).toBeVisible()
+    await swipe(page, 290)
+    await drop(page)
+    await expect(page.locator('#result')).toBeVisible({ timeout: 40_000 })
+    expect(Number(await page.locator('#result-score').textContent())).toBeGreaterThanOrEqual(1)
+    games++
+  } while (performance.now() - started < 5 * 60 * 1000)
+  expect(shell('pidof', pkg)).toBe(pid)
+  return { games, milliseconds: Math.round(performance.now() - started), initialPssKb, finalPssKb: pssKb() }
 }
 
 try {
@@ -179,6 +223,7 @@ try {
   }
   expect(await page.evaluate(async () => !('serviceWorker' in navigator) ||
     (await navigator.serviceWorker.getRegistrations()).length === 0)).toBe(true)
+  await captureStoreScreen(page, '01-home', 900)
 
   await openSettings(page)
   await expect(page.locator('.build-info')).toContainText(`DROP v${baseline.version}`)
@@ -215,18 +260,15 @@ try {
   }, seed)
   await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
+  await captureStoreScreen(page, '02-swipe-to-move')
   shell('input', 'keyevent', '3')
   shell('am', 'start', '-W', '-n', component)
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
-  shell('input', 'keyevent', '4')
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  await resumeFromBackground(page)
   shell('input', 'keyevent', '223')
   await expect.poll(() => shell('dumpsys', 'power'), { timeout: 15_000 }).toMatch(/mWakefulness=Asleep/)
   shell('input', 'keyevent', '224')
   shell('wm', 'dismiss-keyguard')
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
-  shell('input', 'keyevent', '4')
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  await resumeFromBackground(page)
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
   const banner = page.locator('.native-ad-space')
   await expect(banner).toBeVisible()
@@ -243,6 +285,7 @@ try {
   await swipe(page, 35)
   await expect(page.locator('#aim-instruction')).toHaveText('Tap to drop')
   await expect.poll(() => activeCenter(page, 1)).toBeCloseTo(215, 0)
+  await captureStoreScreen(page, '03-tap-to-drop')
   await swipe(page, -35)
   await expect.poll(() => activeCenter(page, 1)).toBeCloseTo(180, 0)
   await drop(page)
@@ -257,6 +300,11 @@ try {
   })
   await drop(page)
   await expect(page.locator('#score')).toHaveText('2')
+  if (captureStore) {
+    await expect(page.locator('#feedback')).toBeVisible()
+    await expect(page.locator('#landing-grade')).toHaveText('PERFECT')
+    await captureStoreScreen(page, '04-perfect', 80)
+  }
   advancePlan()
   await expect.poll(() => bonus.evaluate(value => value.visible)).toBe(true)
   await bonus.dispose()
@@ -267,9 +315,16 @@ try {
     advancePlan()
   }
   await expect(page.locator('#hud-zone')).toHaveText('FOREST')
+  if (captureStore) {
+    // Let the scenery crossfade finish before capturing the live run.
+    await page.waitForTimeout(1200)
+    await expect(page.locator('#hud-zone')).toBeVisible()
+    await captureStoreScreen(page, '05-forest')
+  }
   await aim(page, 295)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
+  await captureStoreScreen(page, '06-pause')
   const timer = page.locator('#aim-timer')
   const remaining = await timer.getAttribute('aria-valuenow')
   await new Promise(resolve => setTimeout(resolve, 350))
@@ -292,6 +347,7 @@ try {
   const actions = (await page.locator('.result-actions').boundingBox())!
   expect(actions.y + actions.height).toBeLessThan(layout.bannerTop)
   writeFileSync(`${output}/result.png`, adb('exec-out', 'screencap', '-p'))
+  await captureStoreScreen(page, '07-result')
 
   await tap(page, page.getByRole('button', { name: 'Share', exact: true }))
   await expect.poll(() => shell('dumpsys', 'activity', 'activities'), { timeout: appTimeout }).toMatch(/ChooserActivity/)
@@ -306,9 +362,13 @@ try {
   // The cancelled share can clear its cache before DROP's window can receive touch again.
   await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
     undefined, { timeout: appTimeout })
-  await tap(page, page.getByRole('button', { name: 'Home', exact: true }))
-  await expect(page.getByRole('button', { name: 'PLAY', exact: true })).toBeVisible()
+  const play = page.getByRole('button', { name: 'PLAY', exact: true })
+  await expect(async () => {
+    if (!await play.isVisible()) await tap(page, page.getByRole('button', { name: 'Home', exact: true }))
+    await expect(play).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
   await verifyRecord(page)
+  await captureStoreScreen(page, '08-records')
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeHidden()
   await openSettings(page)
@@ -378,12 +438,14 @@ try {
   await afterUpdate.dispose()
   await expect.poll(() => nativeSnapshot().replaceAll('&quot;', '"')).toContain(`"${CAMEO_KEY}":"9"`)
 
+  const soak = process.env.DROP_RUN_ANDROID_SOAK === 'true' ? await playSoak(restarted) : undefined
+
   const proof = { platform: 'Android Emulator', sdk: shell('getprop', 'ro.build.version.sdk'), shellLaunchMs, readyMs,
     longViewport: screen, density, cutoutOverlay: hasCutoutOverlay, screenLockPause: true,
     offlineScore: 10, recordPreferencesCooldownRetained: true,
     install: earlier ? 'distinct APKs with the same certificate' : 'same signed APK', candidate, baseline,
     shareChooser: true, shareCancellationCleaned: true, png: '1080×1350', appLanguage: 'en',
-    nativeHapticsCalls: 11, audioOscillators: true }
+    nativeHapticsCalls: 11, audioOscillators: true, soak }
   writeFileSync(`${output}/report.json`, JSON.stringify(proof, null, 2))
   console.log(JSON.stringify(proof))
 } finally { await device.close() }
