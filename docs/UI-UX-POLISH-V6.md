@@ -26,7 +26,7 @@ Pixel 7의 Chromium 모바일 에뮬레이션에서 같은 시드로 플레이�
 
 ## 모바일 및 회귀 검증 방법
 
-Playwright가 실행 중인 화면에 브라우저 터치를 보낸다. Chromium은 CDP, WebKit은 Playwright의 기기 탭과 WebKit 입력 프로토콜을 사용한다. 모바일 테스트는 iPhone SE, iPhone 15, Pixel 7, Galaxy S24, 390×940 긴 화면을 포함한다. 게임 상태를 직접 조작하는 방식으로 플레이를 대신하지 않는다.
+Playwright가 실행 중인 화면에 브라우저 터치를 보낸다. Chromium은 CDP, WebKit은 Playwright의 기기 탭과 WebKit 입력 프로토콜을 사용한다. 모바일 테스트는 iPhone SE, iPhone 15, Pixel 7, Galaxy S24, 390×940 긴 화면을 포함한다.
 
 첫 번째 스테이지 완료 직후 여러 프레임에서 점수, 스테이지 점, 타이머, `+1s`, PERFECT, 콤보, 풍경 알림의 경계를 비교한다. 알림을 터치해 다음 블록을 즉시 떨어뜨리고, 조준이 표시된 첫 프레임의 타이머를 확인한다. 긴 JOURNEY 테스트는 48블록과 모든 환경, 두 가지 블록 선택, 바람과 재질, 실패, 같은 스테이지 재도전, 새로고침 복구, 풍경과 탑 저장을 검증한다.
 
@@ -36,7 +36,7 @@ Playwright가 실행 중인 화면에 브라우저 터치를 보낸다. Chromium
 
 ## 검증 결과와 성능
 
-단위 테스트 45개와 프로덕션 스모크 8개가 통과했다. 프로덕션 테스트 중 환경별로 제한한 4개는 다른 프로젝트에서 실행된다. Vite 빌드, Wrangler 정적 자산 드라이런, 스테이지와 타이머 시뮬레이션을 실행했다. 전체 GitHub 검증과 모바일 스크린샷 및 프레임 측정 아티팩트는 PR에 연결된 DROP CI에서 확인할 수 있다. [DROP CI](https://github.com/dhkang9503/drop/actions/workflows/ci.yml)
+단위 테스트 45개, 기존 모바일 E2E 28개, 모바일 화면 검증 16개, 프로덕션 스모크 8개가 로컬에서 통과했다. Vite 빌드, Wrangler 정적 자산 드라이런, 스테이지와 타이머 시뮬레이션을 실행했다. GitHub WebKit에서 일시정지 화면이 그려지기 전에 타이머를 읽을 수 있어, 화면이 표시된 후 300ms 동안 값이 고정되는지 확인하도록 테스트를 보완했다. 전체 GitHub 검증과 모바일 스크린샷 및 프레임 측정 아티팩트는 PR에 연결된 DROP CI에서 확인할 수 있다. [DROP CI](https://github.com/dhkang9503/drop/actions/workflows/ci.yml)
 
 실제 v0.5.0 빌드에서 JOURNEY를 완료한 스테이지의 별 3개, 체크포인트, 갤러리의 탑, CLASSIC과 DAILY 기록, 음소거와 음악 음량 64%를 저장했다. 같은 브라우저가 오프라인에서 재연결한 뒤 새 서비스 워커와 자산을 받았다. 플레이 중에는 기존 화면을 유지했고 홈에서 v0.6.0으로 갱신됐다. 저장 데이터가 일치했고 연결을 다시 끈 상태에서 CLASSIC의 2번째 블록과 JOURNEY의 9번째 블록을 쌓았다.
 
