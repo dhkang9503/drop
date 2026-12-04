@@ -58,17 +58,17 @@ async function verifyBanner() {
   const adSpace = page.locator('.native-ad-space')
   await expect(adSpace).toBeHidden()
 
-  // Use the WebView clock for gameplay only. SDK loading and gestures still use
-  // the native emulator, so time spent waiting for an ad cannot drop a block.
-  const time = Date.now()
-  await page.clock.install({ time })
+  // Let the native SDK load with the home screen and first-play grace running
+  // normally. Only stop the WebView clock when measuring gesture timing.
+  await page.clock.install()
   await page.reload()
   await waitForHome(page)
-  await page.clock.pauseAt(time + 120_000)
   await tapUntilShown(page, play(page), adSpace)
-  await page.clock.runFor(48)
-  await expect(page.locator('#score')).toHaveText('0')
+  const timer = page.locator('#aim-timer')
+  await expect(timer).toHaveAttribute('aria-valuetext', 'Ready to aim')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '', { timeout: 90_000 })
+  await expect(page.locator('#score')).toHaveText('0')
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
 
   const stage = (await page.locator('.stage').boundingBox())!
   const slot = (await adSpace.boundingBox())!
@@ -79,7 +79,7 @@ async function verifyBanner() {
   shell('input', 'tap', x(.5), y)
   await page.clock.runFor(1500)
   await expect(page.locator('#score')).toHaveText('1')
-  await expect(page.locator('#aim-timer')).toBeVisible()
+  await expect(timer).toBeVisible()
   const touches = await page.locator('canvas.scene').evaluateHandle(element => {
     const received = { starts: 0 }
     element.addEventListener('pointerdown', () => { received.starts++ })
@@ -91,7 +91,7 @@ async function verifyBanner() {
   await touches.dispose()
   await page.clock.runFor(1000)
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
-  await expect(page.locator('#aim-timer')).toBeVisible()
+  await expect(timer).toBeVisible()
   await expect(page.locator('#score')).toHaveText('1')
   writeFileSync(`${output}/native-test-banner.png`, adb('exec-out', 'screencap', '-p'))
   // Move far from the first block and use a real tap to trigger the miss.
@@ -120,6 +120,10 @@ async function verifyMockPurchase() {
 try {
   shell('cmd', 'connectivity', 'airplane-mode', 'disable')
   shell('svc', 'wifi', 'enable')
+  await expect.poll(() => shell('dumpsys', 'connectivity').match(/Active default network: (\d+)/)?.[1], {
+    message: 'The Google emulator needs an active default network before starting the app',
+    timeout,
+  }).toMatch(/^\d+$/)
   expect(adb('install', '--no-streaming', '-r', apk).toString()).toContain('Success')
   const errors: unknown[] = []
   for (const verify of [verifyBanner, verifyMockPurchase]) {
