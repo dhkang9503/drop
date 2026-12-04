@@ -39,7 +39,9 @@ There are no full-screen ads that interrupt a run. DROP displays a bottom banner
 | Swipe to move | First block with the Swipe to move instruction. | 밀어서 움직이는 방법을 안내하는 첫 블록. |
 | Tap to drop | Block moved to the right with the Tap to drop instruction. | 오른쪽으로 옮긴 블록과 탭해서 떨어뜨리라는 안내. |
 | Perfect | PERFECT landing feedback and extra aiming time. | PERFECT 착지 판정과 추가 시간 표시. |
+| Sunset gameplay | An early two-block run under the sunset sky. | 노을 배경에서 블록 두 개를 쌓은 게임. |
 | Forest | A run at ten blocks in the Forest background. | 열 번째 블록을 쌓은 뒤 숲 배경에서 진행 중인 게임. |
+| Edge positioning | A block moved to the outer edge during aiming. | 조준 중 화면 가장자리로 옮긴 블록. |
 | Pause | In-game pause controls above the playfield. | 게임 화면 위에 표시된 일시정지 메뉴. |
 | Result | Completed tower, score, perfect streak and replay and share controls. | 완성된 탑, 점수, 연속 착지 기록, 다시 플레이와 공유 버튼. |
 | Records | Daily calendar and all-time best score. | 날짜별 기록 캘린더와 역대 최고 점수. |

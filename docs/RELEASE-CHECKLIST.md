@@ -125,6 +125,7 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 - AdMob 웹사이트에는 Play 스토어 개발자 사이트와 동일한 도메인을 등록한다. 승인받은 판매자 레코드로만 `public/app-ads.txt`를 만들고 Cloudflare의 `/app-ads.txt`에서 리디렉션과 HTML 대체 응답을 확인한다. 저장소의 [형식 예시](monetization/app-ads.txt.example)는 게시 자료에서 제외한다. AdMob의 확인 상태를 검토한다. [공식 app-ads.txt 설정](https://support.google.com/admob/answer/9363762)
 - 기록 공유 URL은 `src/share-link.ts`의 `SHARE_URL`에서 바꾼다. 개인정보 URL은 공식 웹사이트에서 따로 구성한다.
 - 제출 그래픽은 512×512 32비트 PNG 앱 아이콘, 1024×500 24비트 불투명 PNG Feature graphic, 실제 Android 앱의 세로 캡처다. Play Store용 스크린샷은 RGB PNG로 색상 모드만 변환한다. 게임 화면에 홍보 문구, 기기 프레임 또는 합성된 UI를 추가하지 않는다. [Play 그래픽 규격](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en)
+- [전화 스크린샷 6장](play-store/images/phone)은 v0.12.0을 실행한 API 36 에뮬레이터의 1080×1920 캡처다. 홈, 첫 블록 안내, 노을에서의 플레이, 숲에서의 플레이와 가장자리 조준, 결과 화면 순이다. 전환 프레임은 선별에서 제외했다. [Android 원본 캡처](https://github.com/dhkang9503/drop/actions/runs/47329839472/artifacts/15839768767)
 
 ## Play Console 진행 순서
 
@@ -137,3 +138,8 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 ## 검증 기록
 
 회귀 결과, 스크린샷 출처와 APK 확인 링크는 해당 PR과 CI Artifact에 연결한다. 코드와 QA 디바이스로 검증할 수 있는 항목의 범위는 초기 실행, 화면 안전 영역, 터치와 타이머, 오프라인, 음악·햅틱 호출, 날짜별 기록, 이미지 공유·취소, 테스트 배너와 광고 제거, 백그라운드 전환 및 반복 실행이다. 실기기와 실제 계정으로 확인할 세부 항목은 위 표를 따른다.
+
+- 56개 단위 테스트, Vite 프로덕션 빌드, Cloudflare 드라이런, 모바일 화면에서 공식 웹페이지의 링크 동작을 로컬에서 확인했다.
+- API 36 에뮬레이터에서 기존 로컬 인증서로 서명한 v0.11.0의 테스트 기록·설정·쿨다운을 v0.12.0 업데이트 후 보존했다. 별도로 같은 QA APK를 덮어쓰는 CI 경로와 실제 Play 배포 APK 업데이트 경로를 구분한다.
+- 로컬 엔진 부하 시험은 60초를 완료했다. 플랫폼의 실제 기기 성능과 배터리 사용량은 이 결과에 포함되지 않는다.
+- 검사 목적으로 빌드한 Debug 번들의 무결성, API 36, Billing 9.1.0 및 네이티브 라이브러리 부재를 확인했다. AAB 검사에서 Debug 패키지, Mock Billing 진입점과 테스트·업로드 인증서 중복을 각각 거부하는 것도 확인했다. [출시 설정 검사 CI](https://github.com/dhkang9503/drop/actions/runs/47333294921)
