@@ -1,11 +1,11 @@
-import { messages as m } from './messages'
+import { androidBuild, messages as m } from './messages'
 import type { Game } from '../engine/game'
 import { DEFAULT_EFFECTS_VOLUME, DEFAULT_MUSIC_VOLUME } from '../audio/sound'
 import { APP_VERSION, BUILD_ID } from '../build'
 import { clamp } from '../engine/rules'
 import { sceneryFor } from '../render/scenery'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
-import { PRIVACY_URL, SHARE_URL } from '../share-link'
+import { PRIVACY_URL, SHARE_URL, SUPPORT_URL, TERMS_URL } from '../share-link'
 import type { Preferences } from '../storage/preferences'
 import type { MonetizationState } from '../platform/monetization'
 
@@ -132,9 +132,13 @@ export class View {
                   <p id="purchase-status" role="status"></p>
                   <div class="settings-privacy">
                     ${button('adPrivacy', 'utility', 'Privacy options', 'ad-privacy')}
-                    <a href="${PRIVACY_URL}" target="_blank" rel="noopener noreferrer">Privacy policy</a>
                   </div>
                 </section>
+                ${androidBuild ? `<nav class="settings-legal" aria-label="Legal and support">
+                  <a href="${PRIVACY_URL}">Privacy Policy</a>
+                  <a href="${TERMS_URL}">Terms of Service</a>
+                  <a href="${SUPPORT_URL}">Support</a>
+                </nav>` : ''}
               </div>
               ${button('close', 'utility', m.close)}
               <footer class="build-info" aria-label="${m.buildInfo}"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
@@ -201,7 +205,8 @@ export class View {
         handle(this.shareOpen ? 'closeShare' : this.open ? 'close' : 'resume')
       }
       if (event.key === 'Tab') {
-        const controls = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled):not([hidden]), input:not([hidden])')]
+        const controls = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled), input, a[href]')]
+          .filter(control => !control.closest('[hidden]'))
         const edge = event.shiftKey ? controls[0] : controls.at(-1)
         if (document.activeElement === edge) {
           event.preventDefault()

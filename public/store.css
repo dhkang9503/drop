@@ -11,7 +11,7 @@ body { margin: 0; }
 main { max-width: 46rem; margin: auto; padding: 2.5rem clamp(1.25rem, 5vw, 3rem) 3.5rem; line-height: 1.65; }
 nav { display: flex; flex-wrap: wrap; gap: .25rem 1.3rem; border-bottom: 1px solid #ffdac738; margin-bottom: 2.3rem; }
 nav a { display: inline-flex; align-items: center; min-height: 44px; }
-h1, h2 { line-height: 1.14; text-wrap: balance; }
+h1, h2, h3 { line-height: 1.14; text-wrap: balance; }
 h1 { font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: -.045em; }
 h2 { margin: 2rem 0 .4rem; font-size: 1.23rem; }
 p { margin: .6rem 0 1rem; }
@@ -22,3 +22,10 @@ a:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
 .brand { font-size: clamp(3.3rem, 12vw, 7.5rem); margin: 0; font-weight: 900; line-height: .98; }
 .landing { min-height: 100svh; background: radial-gradient(ellipse at 90% 9%, #a26976 0%, #634563 30%, #282137 74%); }
 .tagline { font-size: 1.4rem; color: var(--gold); }
+.intro .app-icon { display: block; margin-bottom: .9rem; border-radius: 15px; }
+.intro > p:not(.tagline) { max-width: 30rem; }
+.screenshots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.4rem, 2vw, 1rem); list-style: none; padding: 0; margin: 2rem 0; }
+.screenshots img { display: block; width: 100%; height: auto; border: 1px solid #ffdac738; border-radius: .65rem; }
+.translation { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid #ffdac738; }
+.translation-title { font-size: clamp(1.7rem, 5vw, 2.6rem); }
+.translation h3 { margin: 2rem 0 .4rem; font-size: 1.23rem; }

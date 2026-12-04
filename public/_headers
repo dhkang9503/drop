@@ -8,6 +8,8 @@
   Cache-Control: no-store
 /privacy.html
   Cache-Control: no-cache
+/terms.html
+  Cache-Control: no-cache
 /support.html
   Cache-Control: no-cache
 /app.html
@@ -15,4 +17,8 @@
 /store.css
   Cache-Control: no-cache
 /app-ads.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: no-cache
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
   Cache-Control: no-cache
