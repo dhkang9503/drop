@@ -37,7 +37,7 @@ export class TouchGame {
   }
 
   private async stagePoints() {
-    const box = (await this.page.locator('canvas.scene').boundingBox())!
+    const box = await this.page.locator('canvas.scene').evaluate(canvas => canvas.getBoundingClientRect().toJSON() as DOMRect)
     return (x: number, y: number): Point => ({
       x: box.x + x * box.width / WIDTH,
       y: box.y + y * box.height / HEIGHT,
@@ -101,14 +101,19 @@ export class TouchGame {
       return current
     }
     await expect.poll(sample, { message: `Block ${n} is visible before aiming` }).not.toBeNull()
-    const dx = x - current!
-    if (Math.abs(dx) >= 24) await this.swipe(dx)
-    else if (Math.abs(dx) > 1.5) {
-      // Give Chromium's synthetic touch stream enough distance and measure the actual intermediate position.
-      const shift = x > 180 ? -52 : 52
-      await this.swipe(shift)
-      await expect.poll(async () => Math.abs((await sample() ?? x) - x)).toBeGreaterThan(24)
-      await this.swipe(x - current!)
+    const afterPaint = async () => {
+      await this.page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      return sample()
+    }
+    for (let attempt = 0; attempt < 3 && current !== null && Math.abs(x - current) > 1.5; attempt++) {
+      if (Math.abs(x - current) < 24) {
+        // Make short adjustments measurable through native touch coalescing.
+        await this.swipe(x > 180 ? -52 : 52)
+        const moved = await afterPaint()
+        if (moved === null || Math.abs(x - moved) < 24) continue
+      }
+      await this.swipe(x - current)
+      await afterPaint()
     }
     await expect.poll(async () => Math.abs((await sample() ?? Infinity) - x), {
       message: `Block ${n} is aligned after the swipe`,
