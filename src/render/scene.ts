@@ -6,10 +6,11 @@ import { windPalette, windSignal } from './wind'
 import { material, smooth } from './palette'
 
 const BASELINE = 500
-const RESULT_FLOOR = 436
-const RESULT_TOP = 112
+export const RESULT_FLOOR = 414
+export const RESULT_TOP = 154
 const CENTER = WIDTH / 2
 const PARTICLE_SEED = 759314
+export const JOURNEY_BLEND_MS = 900
 
 const previewTower = new Game()
 previewTower.start({ seed: 707, mode: 'normal' })
@@ -51,17 +52,21 @@ export class Scene {
     const resolving = phase === 'RESOLVING' && game.landing?.grade !== 'FAIL'
     const progress = resolving && !this.reduceMotion ? smooth(game.phaseTime / game.cameraMs) : 1
     const world = home ? 0 : demonstrationWorld ?? game.zone
-    const transition = !home && game.cleared && !game.cleared.final && phase === 'STAGE_CLEAR'
-      ? smooth(game.phaseTime / 880) : 0
     const land = game.landing
-    const previousWorld = land?.zoneUp && (resolving || phase === 'STAGE_CLEAR') ? world - 1 : world
-    const blend = game.isJourney && game.cleared ? transition : progress
-    this.drawBackground(Math.max(0, previousWorld), world, blend)
+    const award = game.lastStageClear
+    const transition = !home && demonstrationWorld === undefined && !this.reduceMotion && award && !award.final
+      && world === award.stage + 1 && phase !== 'RESULT'
+    const previousWorld = transition ? award.stage : !game.isJourney && land?.zoneUp && resolving ? world - 1 : world
+    const blend = transition ? smooth((game.time - award.at) / JOURNEY_BLEND_MS) : progress
+    this.drawBackground(previousWorld, world, blend)
     const viewport = this.canvas.parentElement?.parentElement
-    if (viewport?.classList.contains('viewport') && viewport.dataset.world !== String(world)) {
-      viewport.dataset.world = String(world)
-      viewport.style.setProperty('--sky-edge', skyColors[world][0])
-      viewport.style.setProperty('--ground-edge', home || phase === 'RESULT' ? '#231e32' : skyColors[world][2])
+    const edge = `${previousWorld}/${world}/${blend.toFixed(2)}/${home || phase === 'RESULT'}`
+    if (viewport?.classList.contains('viewport') && viewport.dataset.edge !== edge) {
+      viewport.dataset.edge = edge
+      const color = (index: 0 | 2) => blend >= 1 || previousWorld === world ? skyColors[world][index]
+        : `color-mix(in srgb, ${skyColors[world][index]} ${(blend * 100).toFixed(0)}%, ${skyColors[previousWorld][index]})`
+      viewport.style.setProperty('--sky-edge', color(0))
+      viewport.style.setProperty('--ground-edge', home || phase === 'RESULT' ? '#231e32' : color(2))
     }
 
     this.centerX = CENTER

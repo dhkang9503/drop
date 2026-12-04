@@ -34,3 +34,23 @@ jobs:
             test-results/
             work/reports/
           if-no-files-found: ignore
+  mobile-polish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright test --config playwright.mobile.config.ts
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: drop-mobile-polish
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore

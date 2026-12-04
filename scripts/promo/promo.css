@@ -22,4 +22,3 @@
 .promo-mark i:nth-child(3) { width: 56px; background: #f8bd83; }
 .promo-outro { z-index: 8; }
 .promo-badge { z-index: 7; }
-.clear-banner { animation: none; opacity: var(--promo-reveal, 1); transform: translateY(var(--promo-reveal-shift, 0)); }

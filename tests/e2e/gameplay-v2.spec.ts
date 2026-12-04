@@ -37,7 +37,7 @@ test('record approach and crossing respond to real touch placements', async ({ p
     await touch.place(n, 180)
     if (n === 5) await expect(page.locator('#score')).toHaveClass('record-near')
   }
-  await expect(page.locator('#feedback')).toHaveText('NEW BEST')
+  await expect(page.locator('#landing-grade')).toHaveText('NEW BEST')
   await expect(page.locator('#score')).not.toHaveClass('record-near')
 })
 

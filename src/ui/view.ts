@@ -7,7 +7,7 @@ import { STAGE_SIZE, WORLDS } from '../engine/journey'
 import { material } from '../render/palette'
 import { windSignal } from '../render/wind'
 
-export type Action = 'play' | 'daily' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' | 'share' | 'continue' | 'journey' | 'stages' | 'collection' | 'gallery' | 'help' | 'music' | 'motion' | 'export' | 'small' | 'large' | 'skip' | 'save-tower' | 'inspect' | 'guide' | 'dismiss-guide'
+export type Action = 'play' | 'daily' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' | 'share' | 'continue' | 'journey' | 'stages' | 'collection' | 'gallery' | 'help' | 'music' | 'motion' | 'export' | 'small' | 'large' | 'save-tower' | 'inspect' | 'guide' | 'dismiss-guide'
 export type Volume = 'musicVolume' | 'effectsVolume'
 const icon = (action: Action, label: string, content: string, extra = '') =>
   `<button class="icon ${extra}" type="button" data-action="${action}" aria-label="${label}">${content}</button>`
@@ -20,6 +20,7 @@ const slider = (setting: Volume, label: string, initial: number) => `<label clas
 
 type JourneyUi = { resumable: boolean; motion: boolean; music: boolean; windHint: boolean; inspecting: boolean }
 const dots = Array.from({ length: STAGE_SIZE }, () => '<i></i>').join('')
+const stageStars = (stars: number) => '★'.repeat(stars) + '☆'.repeat(3 - stars)
 type Archive = { previous?: number; best: number; hasCheckpoint: boolean; zone: number }
 
 export class View {
@@ -39,12 +40,16 @@ export class View {
   private readonly root: HTMLElement
   private readonly zone: HTMLElement
   private readonly entrance: HTMLElement
+  private readonly stageClear: HTMLElement
+  private readonly windHint: HTMLElement
   private readonly resultZone: HTMLElement
   private readonly resultStyle: HTMLElement
   private readonly legacy: HTMLElement
   private readonly reached: HTMLElement
   private readonly hint: HTMLElement
   private readonly feedback: HTMLElement
+  private readonly grade: HTMLElement
+  private readonly combo: HTMLElement
   private readonly bestHome: HTMLElement
   private readonly bestHud: HTMLElement
   private readonly bestResult: HTMLElement
@@ -86,8 +91,8 @@ export class View {
                 <span id="guide-notice-text"></span>
                 ${key('guide', 'utility', '가이드 시작')}${icon('dismiss-guide', '안내 숨기기', '×')}
               </div>
-              ${key('continue', 'secondary', '이어서 플레이', 'continue-game')}
               ${key('journey', 'primary journey', '<span>JOURNEY</span><small>하늘을 향한 여정</small>', 'journey')}
+              ${key('continue', 'secondary', '이어서 플레이', 'continue-game')}
               <div class="other-modes">${key('play', 'secondary', 'CLASSIC')}
                 ${key('daily', 'secondary daily', '<i aria-hidden="true"></i> DAILY')}</div>
               <nav class="archives" aria-label="여정 기록">
@@ -97,15 +102,16 @@ export class View {
           </section>
           <section class="overlay hud" id="hud" aria-label="플레이" hidden>
             <div class="hud-world"><span id="mode" class="hud-caption">BEST</span><output id="hud-best" class="hud-best">0</output><span id="hud-zone" class="hud-zone"></span></div>
-            <div class="hud-score"><output id="score" aria-label="현재 점수">0</output><div id="stage-dots" class="stage-dots" hidden>${dots}</div>
+            <div class="hud-score"><output id="score" aria-label="현재 점수">0</output></div>
+            <div class="hud-timing">
               <div id="aim-timer" class="aim-timer" role="progressbar" aria-label="조준 시간" hidden>
                 <div class="aim-track"><div class="aim-light"></div></div>
                 <span id="timer-bonus" class="timer-bonus" hidden>+1s</span>
               </div>
             </div>
+            <div id="stage-dots" class="stage-dots" role="img" hidden>${dots}</div>
             ${icon('pause', '일시정지', '<span class="pause-mark" aria-hidden="true"></span>', 'hud-pause')}
             <p class="sr-only" id="wind-label"></p>
-            <p class="wind-hint" id="wind-hint" hidden>블록 주변에 흐르는 바람을 살펴보세요.</p>
             <section class="choice" id="choice" aria-labelledby="choice-title" hidden>
               <h2 id="choice-title">다음 블록을 고르세요</h2>
               <div class="choice-options">
@@ -113,13 +119,17 @@ export class View {
                 ${key('large', 'secondary', '<i></i><strong>도전적인 블록</strong><small>다음 발판이 넓어져요</small>')}
               </div>
             </section>
-            <button type="button" data-action="skip" class="clear-screen" id="stage-clear" hidden>
-              <span class="clear-banner"><small id="clear-world"></small><strong id="clear-postcard"></strong>
-              <span id="clear-stars"></span><small>풍경 발견 · 탭하여 계속</small></span>
-            </button>
-            <div id="entrance" class="entrance" role="status" hidden></div>
-            <div id="feedback" class="feedback" role="status" hidden></div>
-            <p id="hint" class="hint" hidden>좌우로 움직이고, 탭해서 떨어뜨리세요.</p>
+            <div id="feedback" class="feedback" role="status" hidden>
+              <span id="landing-grade"></span><span id="landing-combo" hidden></span>
+            </div>
+            <div class="hud-notices">
+              <div id="stage-clear" class="stage-award" role="status" hidden>
+                <span>풍경</span><strong id="clear-postcard"></strong><span id="clear-stars"></span>
+              </div>
+              <div id="entrance" class="entrance" role="status" hidden></div>
+              <p class="wind-hint" id="wind-hint" hidden>블록 주변에 흐르는 바람을 살펴보세요.</p>
+              <p id="hint" class="hint" hidden>좌우로 움직이고, 탭해서 떨어뜨리세요.</p>
+            </div>
           </section>
           <section class="overlay result" id="result" aria-labelledby="result-score" hidden>
             <div class="result-title">
@@ -131,6 +141,7 @@ export class View {
             </div>
             <div class="result-actions">
               <p id="result-zone" class="result-zone"></p>
+              <p id="result-award" class="result-award" hidden></p>
               <dl class="stats">
                 <div><dt>높이</dt><dd id="result-height">0</dd></div>
                 <div><dt>Perfect</dt><dd id="result-perfect">0</dd></div>
@@ -153,7 +164,7 @@ export class View {
           <section class="modal" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
             <div class="card settings-card">
               <h2 id="settings-title">설정</h2>
-              ${key('music', 'secondary toggle-row', '<span>배경 사운드</span><span></span>', 'music')}
+              ${key('music', 'secondary toggle-row', '<span>배경음악</span><span></span>', 'music')}
               ${slider('musicVolume', '음악 음량', DEFAULT_MUSIC_VOLUME)}
               ${key('sound', 'secondary toggle-row', '<span>효과음</span><span></span>', 'sound')}
               ${slider('effectsVolume', '효과음 음량', DEFAULT_EFFECTS_VOLUME)}
@@ -183,11 +194,15 @@ export class View {
     this.hint = get('hint')
     this.zone = get('hud-zone')
     this.entrance = get('entrance')
+    this.stageClear = get('stage-clear')
+    this.windHint = get('wind-hint')
     this.resultZone = get('result-zone')
     this.resultStyle = get('result-style')
     this.legacy = get('home-legacy')
     this.reached = get('home-reached')
     this.feedback = get('feedback')
+    this.grade = get('landing-grade')
+    this.combo = get('landing-combo')
     this.bestHome = get('home-best')
     this.bestHud = get('hud-best')
     this.bestResult = get('result-best')
@@ -242,7 +257,7 @@ export class View {
     const signature = [game.phase, game.score, game.session.mode, game.perfect, game.maxStreak, game.style,
       best, homeBest, tutorial, settings.sound, settings.vibration, settings.musicVolume, settings.effectsVolume, canContinue, this.settingsOpen, game.nearRecord,
       wind?.direction, wind?.strength, archive?.zone, archive?.best, archive?.previous, archive?.hasCheckpoint, libraryOpen, journey?.resumable,
-      journey?.motion, journey?.music, journey?.windHint, journey?.inspecting, game.cleared?.stars,
+      journey?.motion, journey?.music, journey?.inspecting, game.lastStageClear?.at,
       game.choices?.small.width, game.choices?.large.width].join(',')
     if (this.signature !== signature) {
       this.signature = signature
@@ -252,7 +267,6 @@ export class View {
       this.paused.hidden = game.phase !== 'PAUSED'
       this.settings.hidden = !this.settingsOpen
       this.hint.textContent = game.aimTimer ? '좌우로 움직이고, 빛이 사라지기 전에 탭하세요.' : '좌우로 움직이고, 탭해서 떨어뜨리세요.'
-      this.hint.hidden = !tutorial || game.scenePhase !== 'AIMING' || game.score > 0
       this.get('journey').querySelector('small')!.textContent = journey?.resumable ? '여정 이어가기' : '하늘을 향한 여정'
       const progress = this.get('stage-dots')
       progress.hidden = !game.isJourney
@@ -270,12 +284,11 @@ export class View {
         sample.style.setProperty('--lip', colors.lip)
         sample.style.setProperty('--side', colors.dark)
       }
-      this.get('stage-clear').hidden = game.phase !== 'STAGE_CLEAR'
-      if (game.cleared) {
-        const found = WORLDS[game.cleared.stage]
-        this.text('clear-world', found.label)
-        this.text('clear-postcard', found.postcard)
-        this.text('clear-stars', '★'.repeat(game.cleared.stars) + '☆'.repeat(3 - game.cleared.stars))
+      if (game.lastStageClear) {
+        const { stage, stars } = game.lastStageClear
+        this.text('clear-postcard', WORLDS[stage].postcard)
+        this.text('clear-stars', stageStars(stars))
+        this.get('clear-stars').setAttribute('aria-label', `별 ${stars}개`)
       }
       this.resumeGame.hidden = !canContinue
       this.bestHome.textContent = String(homeBest)
@@ -292,6 +305,10 @@ export class View {
       this.text('inspect', journey?.inspecting ? '전체 탑' : '탑 확대')
       this.get('result-range-row').hidden = !journey?.inspecting
       const completed = game.isJourney && game.score === STAGE_SIZE * WORLDS.length
+      this.resultZone.hidden = completed
+      const resultAward = this.get('result-award')
+      resultAward.hidden = !completed || !game.lastStageClear?.final
+      if (completed && game.lastStageClear) resultAward.textContent = `${WORLDS[game.lastStageClear.stage].postcard} · ${stageStars(game.lastStageClear.stars)}`
       this.text('result-label', completed ? '여정 완료' : '완성된 탑')
       this.text('result-restart', game.isJourney ? completed ? '마지막 스테이지 다시 플레이' : '이 스테이지 재도전' : '다시 플레이')
       this.text('pause-restart', game.isJourney ? '이 스테이지 재도전' : '다시 시작')
@@ -309,7 +326,6 @@ export class View {
       this.reached.hidden = !archive?.zone
       if (archive?.zone) this.reached.textContent = `최고 도달 · ${ZONES[archive.zone].name}`
       this.text('wind-label', wind ? `${wind.direction < 0 ? '왼쪽' : '오른쪽'}으로 부는 ${['약한', '보통', '강한'][wind.strength - 1]} 바람` : '')
-      this.get('wind-hint').hidden = !journey?.windHint || game.scenePhase !== 'AIMING' || !wind
       this.toggle(this.get<HTMLButtonElement>('music'), journey?.music ?? true)
       this.toggle(this.get<HTMLButtonElement>('motion'), journey?.motion ?? false)
       this.toggle(this.sound, settings.sound)
@@ -331,6 +347,11 @@ export class View {
     this.updateTimer(game)
     const land = game.landing
     const elapsed = land ? game.time - land.at : Infinity
+    const award = game.lastStageClear
+    const awardElapsed = award ? game.time - award.at : Infinity
+    const showAward = !this.hud.hidden && awardElapsed < 1500
+    this.stageClear.hidden = !showAward
+    if (showAward) this.stageClear.style.opacity = String(clamp((1500 - awardElapsed) / 260, 0, 1))
     const arrival = !this.hud.hidden && !game.isJourney && !!land?.zoneUp && elapsed < 1700
     this.entrance.hidden = !arrival
     if (arrival) {
@@ -338,14 +359,19 @@ export class View {
       if (this.entrance.textContent !== text) this.entrance.textContent = text
       this.entrance.style.opacity = String(clamp((1700 - elapsed) / 220, 0, 1))
     }
-    const show = !this.hud.hidden && !game.cleared && Boolean(land) && elapsed < 620 && (land?.grade === 'FAIL' || land?.block.n !== 1)
+    const showHelp = !showAward && !arrival && game.scenePhase === 'AIMING'
+    this.hint.hidden = !showHelp || !tutorial || game.score > 0
+    this.windHint.hidden = !showHelp || !journey?.windHint || !wind || !this.hint.hidden
+    const show = !this.hud.hidden && Boolean(land) && elapsed < 620 && (land?.grade === 'FAIL' || land?.block.n !== 1)
     this.feedback.hidden = !show
     if (land && show) {
       const combo = game.rules.version === 1 ? 'PERFECT' : 'COMBO'
       const caption = land.newRecord ? 'NEW BEST' : land.near ? 'CLOSE CALL'
-        : land.grade === 'PERFECT' && land.streak >= 3 ? `${combo} ×${land.streak}`
         : land.outside ? '화면 밖으로 벗어났어요' : land.grade === 'FAIL' ? 'MISSED' : land.grade
-      if (this.feedback.textContent !== caption) this.feedback.textContent = caption
+      if (this.grade.textContent !== caption) this.grade.textContent = caption
+      this.combo.hidden = land.grade !== 'PERFECT' || land.streak < 3
+      const streak = this.combo.hidden ? '' : `${combo} ×${land.streak}`
+      if (this.combo.textContent !== streak) this.combo.textContent = streak
       this.feedback.className = `feedback ${land.newRecord ? 'new-record' : land.near ? 'near' : land.grade.toLowerCase()}`
       this.feedback.style.opacity = String(clamp((620 - elapsed) / 190, 0, 1))
       this.feedback.style.transform = journey?.motion ? 'none' : `translateY(${(-elapsed / 82).toFixed(2)}px)`

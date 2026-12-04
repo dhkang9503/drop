@@ -2,7 +2,7 @@ import { Feedback } from './audio/sound'
 import { Game, type ClassicMode } from './engine/game'
 import { dailySeed, utcDay } from './engine/random'
 import { PointerInput } from './input/pointer'
-import { Scene, responsiveScene } from './render/scene'
+import { JOURNEY_BLEND_MS, RESULT_FLOOR, RESULT_TOP, Scene, responsiveScene } from './render/scene'
 import { View, type Action } from './ui/view'
 import { Library, download } from './ui/library'
 import { Guide } from './ui/guide'
@@ -92,7 +92,8 @@ function listen() {
   game.onAim = (x, at) => recorder.aim(x, at)
   game.onGate = (kind, at) => {
     recorder.gate(kind, at)
-    if (kind !== 'skip') usage.add({ kind: 'choice', stage: game.stage, choice: kind })
+    if (kind === 'skip') return
+    usage.add({ kind: 'choice', stage: game.stage, choice: kind })
     saveLive()
   }
   game.onStageStart = stage => { recordStage(stage); saveLive() }
@@ -159,6 +160,7 @@ function engage(restored = false, runOrigin = 0) {
   previous = ''
   since = performance.now()
   listen()
+  game.skipClear()
   feedback.unlock()
   saveLive()
 }
@@ -227,15 +229,16 @@ function pause() {
 
 async function share() {
   const text = `DROP · ${game.score} BLOCKS · ${game.perfect} PERFECT\n${location.origin}`
-  try {
-    if (navigator.share) await navigator.share({ title: 'DROP', text })
-    else {
-      await navigator.clipboard.writeText(text)
-      view.toast('결과를 복사했습니다.')
-    }
-  } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) view.toast('공유할 수 없습니다.')
+  if (navigator.share) {
+    try { await navigator.share({ title: 'DROP', text }); return }
+    catch (error) { if (error instanceof DOMException && error.name === 'AbortError') return }
   }
+  if (navigator.clipboard) {
+    try { await navigator.clipboard.writeText(text); view.toast('결과를 복사했습니다.'); return }
+    catch { /* Clipboard permissions vary by browser. */ }
+  }
+  download(new Blob([text], { type: 'text/plain' }), 'DROP-result.txt')
+  view.toast('결과를 파일로 저장했습니다.')
 }
 
 function action(value: Action) {
@@ -292,7 +295,6 @@ function action(value: Action) {
     case 'vibration': settings.vibration = !settings.vibration; store.save(); break
     case 'small':
     case 'large': game.choose(value); break
-    case 'skip': game.skipClear(); break
     case 'inspect': inspecting = !inspecting; previous = ''; break
     case 'save-tower': {
       const status = journey.saveTower(game)
@@ -312,6 +314,8 @@ window.addEventListener('pagehide', () => { synchronize(performance.now()); save
 
 function frame(now: number) {
   synchronize(now)
+  // Release the next block on the frame that shows it, with its full aim time.
+  game.skipClear()
   if (game.time - snapshotAt >= 500 && game.phase !== 'PAUSED' && game.phase !== 'HOME') saveLive()
   const timer = game.aimTimer
   if (timer && !timer.grace && game.phase === 'AIMING') {
@@ -338,11 +342,13 @@ function frame(now: number) {
     journey.save()
   }
   const effectsTime = game.landing && game.time - game.landing.at < 681 ? game.time : 0
-  const skyTime = !scene.reduceMotion && (wind || game.zone === 3) && phase !== 'RESULT' ? Math.floor(game.time / 32) : 0
+  const award = game.lastStageClear
+  const blending = award && !award.final && game.time - award.at < JOURNEY_BLEND_MS
+  const skyTime = !scene.reduceMotion && (wind || blending || game.zone === 3) && phase !== 'RESULT' ? Math.floor(game.time / 32) : 0
   const signature = [phase, game.score, phase === 'AIMING' || phase === 'CHOOSING' ? 0 : game.phaseTime,
     active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, view.canvas.width, view.canvas.height].join(',')
   if (signature !== previous) {
-    if (inspecting && phase === 'RESULT') scene.drawTower(game.tower, game.zone, Number(range.value) / 100, 151, 436)
+    if (inspecting && phase === 'RESULT') scene.drawTower(game.tower, game.zone, Number(range.value) / 100, RESULT_TOP + 23, RESULT_FLOOR)
     else scene.draw(game, game.phase === 'HOME')
     previous = signature
   }

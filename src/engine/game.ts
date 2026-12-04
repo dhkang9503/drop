@@ -9,7 +9,7 @@ export type ClassicMode = 'normal' | 'daily'
 export type Mode = ClassicMode | 'journey'
 export type Session = { seed: number; mode: Mode; day?: string; best?: number; pressure?: Pressure; grace?: boolean; historical?: number }
 export type Landing = ReturnType<typeof judge> & { block: Block; streak: number; at: number; id: number; newRecord: boolean; zoneUp: boolean; aimX: number; timing?: DropTiming }
-export type StageClear = { stage: number; stars: number; final: boolean }
+export type StageClear = { stage: number; stars: number; final: boolean; at: number }
 export const CAMERA_MS = 150
 const V1_CAMERA_MS = 220
 const V1_GRAVITY = 1200
@@ -30,6 +30,7 @@ export class Game {
   maxStreak = 0
   stagePerfect = 0
   cleared?: StageClear
+  lastStageClear?: StageClear
   choices?: Candidates
   onStageStart?: (stage: number) => void
   onGate?: (kind: 'skip' | Choice, at: number) => void
@@ -88,7 +89,7 @@ export class Game {
     this.dropTiming = undefined
     this.nextLandingId = 0
     this.stagePerfect = 0
-    this.cleared = this.choices = undefined
+    this.cleared = this.lastStageClear = this.choices = undefined
     this.spawn()
   }
 
@@ -256,8 +257,8 @@ export class Game {
     const previousZone = this.zone
     if (success) {
       this.tower.push(block)
-      if (this.isJourney && this.score % STAGE_SIZE === 0) this.cleared = {
-        stage: previousZone, stars: starsFor(this.stagePerfect), final: this.score === JOURNEY_LENGTH,
+      if (this.isJourney && this.score % STAGE_SIZE === 0) this.cleared = this.lastStageClear = {
+        stage: previousZone, stars: starsFor(this.stagePerfect), final: this.score === JOURNEY_LENGTH, at: this.time,
       }
     }
     const best = this.session.best ?? 0

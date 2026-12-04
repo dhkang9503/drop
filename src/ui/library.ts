@@ -70,10 +70,11 @@ export class Library {
   private render() {
     if (!this.page) return
     const world = this.world === undefined ? undefined : WORLDS[this.world]
+    const back = Boolean(world || this.tower)
     const title = world?.postcard ?? (this.tower ? `${this.tower.tower.length}층의 탑` : headings[this.page])
     this.panel.innerHTML = `${world ? '<canvas class="postcard-full" aria-hidden="true"></canvas>' : ''}
       <div class="sheet"><header><h2 id="library-title">${title}</h2>
-      <button type="button" class="icon close-library" data-library="${world || this.tower ? 'back' : 'close'}" aria-label="${world || this.tower ? '목록으로' : '닫기'}">×</button></header>
+      <button type="button" class="icon close-library" data-library="${back ? 'back' : 'close'}" aria-label="${back ? '목록으로' : '닫기'}">${back ? '‹' : '×'}</button></header>
       ${this.content()}</div>`
     if (this.page === 'collection') {
       if (this.world !== undefined) postcard(this.panel.querySelector('canvas')!, this.world, 1080)
@@ -98,8 +99,10 @@ export class Library {
     if (this.tower) {
       const tower = this.tower
       return `<canvas class="tower-preview" aria-label="저장한 탑"></canvas>
-        <p class="help-note">${WORLDS[tower.zone].label} · 높이 ${tower.height} · PERFECT ${tower.perfect} ·
-        ${tower.mode === 'journey' ? 'JOURNEY' : tower.mode === 'daily' ? 'DAILY' : 'CLASSIC'} · ${new Date(tower.date).toLocaleDateString('ko-KR')}</p>
+        <div class="tower-meta">
+          <span>${WORLDS[tower.zone].label} · 높이 ${tower.height} · PERFECT ${tower.perfect}</span>
+          <span>${tower.mode === 'journey' ? 'JOURNEY' : tower.mode === 'daily' ? 'DAILY' : 'CLASSIC'} · ${new Date(tower.date).toLocaleDateString('ko-KR')}</span>
+        </div>
         <label class="tower-range" ${this.detail ? '' : 'hidden'}>탑의 위치 <input type="range" min="0" max="100" value="61" aria-label="확대된 탑의 높이"></label>
         <div class="library-actions">${button(this.detail ? '전체 보기' : '확대 보기', 'detail', 'primary')}${button('탑 삭제', 'remove')}</div>`
     }

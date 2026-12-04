@@ -36,6 +36,8 @@ test('Journey checkpoints and the postcard viewer run offline on the production 
   let touch = await TouchGame.attach(page)
   for (let n = 1; n <= 8; n++) await touch.place(n, 180)
   await expect(page.locator('#stage-clear')).toBeVisible()
+  await expect(page.locator('#mode')).toHaveText('JOURNEY 2/6')
+  await expect(page.locator('#aim-timer')).toBeVisible()
   await context.setOffline(true)
   await page.reload()
   await page.getByRole('button', { name: '풍경', exact: true }).tap()

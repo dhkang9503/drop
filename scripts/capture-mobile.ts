@@ -35,7 +35,7 @@ try {
   await canvas.place(2, 180)
   await canvas.place(3, 180)
   await canvas.place(4, 180)
-  await expect(page.locator('#feedback')).toHaveText('COMBO ×3')
+  await expect(page.locator('#landing-combo')).toHaveText('COMBO ×3')
   await snap('perfect')
   await canvas.place(5, 230)
   await expect(page.locator('#feedback')).toHaveText('CLOSE CALL')

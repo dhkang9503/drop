@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test'
 const localBrowser = process.env.DROP_CHROMIUM
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: '**/*.production.ts',
+  testIgnore: ['**/*.production.ts', '**/mobile-polish.spec.ts'],
   timeout: 35_000,
   workers: process.env.CI ? 2 : 3,
   reporter: [['list'], ['html', { open: 'never' }]],
