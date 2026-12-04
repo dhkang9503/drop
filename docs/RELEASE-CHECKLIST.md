@@ -7,7 +7,8 @@
 | 항목 | 상태 | 증거 또는 완료 조건 |
 | --- | --- | --- |
 | 캐릭터 PR #15 | 완료 | 웹 CI를 통과하고 `ecb5813b00bbcf3368fab72b3d8f37ffb8a3eac4`로 병합했다. Cloudflare 및 공개 번들의 빌드 SHA를 확인했다. |
-| Android PR #16, 수익화 PR #17 | 출시 차단 문제 | 푸시 기반의 고정 서명 APK 검사에 필수 키가 없다. #16의 빠른 화면 잠금에서 일시정지가 누락되는 경우를 확인해 화면 꺼짐 이벤트 처리를 추가했고 #17에도 반영했다. 서명 후 #16부터 현재 main 위에서 CI를 재실행한다. |
+| 고정 QA APK 서명 | 완료 | GitHub Actions에 네 Secret과 인증서 지문 Variable을 등록했다. [#16 고정 서명 검사](https://github.com/dhkang9503/drop/actions/runs/47332279152)와 [v0.11.0 기준 APK 검사](https://github.com/dhkang9503/drop/actions/runs/47332369476)에서 APK의 실제 SHA-256 인증서 지문이 등록값과 일치했다. |
+| Android PR #16 | 완료 | Android 및 웹 CI를 통과하고 `6517c01589c04e64c9ef82a036b80c1c30ecd274`로 병합했다. 빠른 화면 잠금에서도 게임과 타이머가 일시정지되도록 화면 꺼짐 이벤트를 처리한다. |
 | 0.12의 QA APK, 그래픽과 등록 문구 | 완료 | QA APK는 파일 체크섬과 서명을 확인한다. [영어·한국어 등록 문구](play-store/LISTING.md)와 [그래픽](play-store/images)을 함께 사용한다. |
 | Play 업로드 서명과 실제 계정 설정 | PM 설정 필요 | Play App Signing, 업로드 키, 검증된 AdMob ID, Play RSA 공개 키가 필요하다. |
 | 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. 저장소에 설치된 실제 설정으로 빌드한 AAB는 별도 결과다. |
@@ -50,7 +51,9 @@ gh variable set DROP_ANDROID_DEBUG_CERT_SHA256 --repo "$DROP_REPO" --body "$DROP
 
 PKCS12로 새로 만든 키는 일반적으로 키 비밀번호와 키스토어 비밀번호가 같다. 웹 UI에서 등록하려면 저장소의 **Settings → Secrets and variables → Actions**에서 네 Secret과 인증서 지문 Variable을 각각 생성한다. GitHub에는 공개 인증서 지문만 Variable로 저장한다.
 
-등록 후 PR #16의 **DROP Android** 실패 작업을 다시 실행하고 최신 main과 병합 가능 여부를 확인한다. #16 병합 후 #17의 base를 main으로 옮기고 같은 검사를 통과시킨다. 장기적으로 고정 서명으로 빌드한 두 후보는 **DROP Android → Run workflow**에서 앞선 실행의 ID를 `previous_run_id`로 넘겨 업데이트 검증한다. 수동 `allow_temporary_signing`은 신규 설치용 QA에 해당한다. 두 설치의 데이터 보존 증거에는 같은 인증서가 필요하다.
+고정 서명 워크플로는 설치 파일의 SHA-256과 서명 인증서를 따로 검사한다. `apksigner`로 확인한 인증서 지문이 `DROP_ANDROID_DEBUG_CERT_SHA256`과 다르면 APK를 게시하기 전에 실패한다. 새 APK는 결과물의 `SHA256SUMS`와 `signature.txt`로도 검증할 수 있다.
+
+서로 다른 CI 실행 사이의 업데이트는 **DROP Android → Run workflow**에서 이전 고정 서명 실행 ID를 `previous_run_id`로 지정한다. 이 릴리스의 v0.11.0 기준은 [실행 47332369476](https://github.com/dhkang9503/drop/actions/runs/47332369476)이다. `allow_temporary_signing`은 끈 상태로 실행한다. 비교 작업은 두 APK의 패키지와 인증서, 파일 해시를 검증하고 이전 버전에서 게임 기록을 만든 뒤 `adb install -r`로 앱과 데이터를 유지하며 설치한다. 최고 기록, 날짜별 기록, 설정 및 장난꾸러기 블록 쿨다운을 설치 전후로 확인한다. 과거 임시 키 APK의 업데이트 가능 여부는 설치된 앱의 인증서에 따라 달라진다.
 
 ### Play App Signing과 업로드 서명
 
@@ -140,6 +143,7 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 회귀 결과, 스크린샷 출처와 APK 확인 링크는 해당 PR과 CI Artifact에 연결한다. 코드와 QA 디바이스로 검증할 수 있는 항목의 범위는 초기 실행, 화면 안전 영역, 터치와 타이머, 오프라인, 음악·햅틱 호출, 날짜별 기록, 이미지 공유·취소, 테스트 배너와 광고 제거, 백그라운드 전환 및 반복 실행이다. 실기기와 실제 계정으로 확인할 세부 항목은 위 표를 따른다.
 
 - 56개 단위 테스트, Vite 프로덕션 빌드, Cloudflare 드라이런, 모바일 화면에서 공식 웹페이지의 링크 동작을 로컬에서 확인했다.
-- API 36 에뮬레이터에서 기존 로컬 인증서로 서명한 v0.11.0의 테스트 기록·설정·쿨다운을 v0.12.0 업데이트 후 보존했다. 별도로 같은 QA APK를 덮어쓰는 CI 경로와 실제 Play 배포 APK 업데이트 경로를 구분한다.
+- API 36 에뮬레이터에서 로컬 서명 v0.11.0의 테스트 기록·설정·쿨다운을 v0.12.0 업데이트 후 보존했다. 고정 QA 키를 사용하는 CI 간 업데이트 증거는 `previous_run_id`를 지정한 Android 검사와 그 Artifact에 기록한다. 실제 Play 배포 APK의 업데이트는 Play App Signing 설정 후 테스트 트랙에서 확인한다.
+- Google 테스트 배너 검사에서 광고 로딩과 에뮬레이터 대기 시간 때문에 게임 타이머가 먼저 진행될 수 있었다. 테스트에서 WebView 게임 시계만 제어해 착지, 타이머 및 광고 영역 경계 입력 결과를 반복해서 확인한다. 테스트 배너 로딩은 실제 Google SDK에 맡기고 터치와 스와이프는 Android 입력으로 수행한다. Google 이미지의 시스템 오류 대화상자에 대비하고, DROP 프로세스의 충돌과 ANR은 로그에서 별도로 검사한다.
 - 로컬 엔진 부하 시험은 60초를 완료했다. 플랫폼의 실제 기기 성능과 배터리 사용량은 이 결과에 포함되지 않는다.
 - 검사 목적으로 빌드한 Debug 번들의 무결성, API 36, Billing 9.1.0 및 네이티브 라이브러리 부재를 확인했다. AAB 검사에서 Debug 패키지, Mock Billing 진입점과 테스트·업로드 인증서 중복을 각각 거부하는 것도 확인했다. [출시 설정 검사 CI](https://github.com/dhkang9503/drop/actions/runs/47333294921)
