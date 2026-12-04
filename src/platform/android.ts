@@ -83,6 +83,8 @@ export async function androidPlatform(): Promise<Platform> {
           events.pause()
           if (storage) handle(storage.flush())
         }
+        // A quick Home-and-return or interruption can pause the Activity without stopping it.
+        handle(App.addListener('pause', pause))
         handle(App.addListener('appStateChange', ({ isActive }) => { if (!isActive) pause() }))
         handle(App.addListener('backButton', () => { if (!events.back()) handle(App.minimizeApp()) }))
         handle(device.addListener('audioInterrupted', pause))
