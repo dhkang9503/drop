@@ -13,6 +13,10 @@ on:
         description: Exercise the official AdMob test creative online
         type: boolean
         default: false
+      capture_store_screens:
+        description: Capture Google Play screenshots from the running Android app
+        type: boolean
+        default: false
   push:
     paths:
       - 'android/**'
@@ -203,6 +207,7 @@ jobs:
       - name: Play, share and verify data across offline APK updates
         env:
           PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
+          DROP_CAPTURE_STORE_SCREENS: ${{ inputs.capture_store_screens }}
         run: |
           set -euo pipefail
           shopt -s nullglob
