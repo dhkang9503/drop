@@ -34,8 +34,10 @@ test('the game service worker leaves standalone root HTML files on the network',
   expect(response?.fromServiceWorker()).toBe(false)
   await expect(page.getByRole('heading', { name: 'DROP Terms of Service' })).toBeVisible()
 
+  const offlineTab = await context.newPage()
   await context.setOffline(true)
-  await expect(page.goto('/terms.html')).rejects.toThrow()
+  await expect(offlineTab.goto('/terms.html')).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+  await offlineTab.close()
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'PLAY', exact: true })).toBeVisible()
 })
