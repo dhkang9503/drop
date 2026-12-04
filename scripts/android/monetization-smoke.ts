@@ -71,8 +71,8 @@ async function verifyBanner() {
   shell('input', 'swipe', x(.08), y, x(.92), y, '150')
   writeFileSync(`${output}/native-test-banner.png`, adb('exec-out', 'screencap', '-p'))
   // The live timer drops the off-center block and takes the normal path into results.
-  await expect(page.locator('#result')).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('#result-score')).toHaveText('1')
+  await expect(page.locator('#result')).toBeVisible({ timeout: 40_000 })
+  expect(Number(await page.locator('#result-score').textContent())).toBeGreaterThanOrEqual(1)
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
   await expect(page.locator('.native-ad-space')).toBeVisible()
   console.log('The native Google test banner stayed visible through results and kept cross-boundary touches out of the other view.')

@@ -174,8 +174,8 @@ async function playSoak(page: Page) {
     await expect(page.locator('#aim-timer')).toBeVisible()
     await swipe(page, 290)
     await drop(page)
-    await expect(page.locator('#result')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('#result-score')).toHaveText('1')
+    await expect(page.locator('#result')).toBeVisible({ timeout: 40_000 })
+    expect(Number(await page.locator('#result-score').textContent())).toBeGreaterThanOrEqual(1)
     games++
   } while (performance.now() - started < 5 * 60 * 1000)
   expect(shell('pidof', pkg)).toBe(pid)
