@@ -218,6 +218,7 @@ try {
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
   await drop(page)
+  await expect(page.locator('#result')).toBeVisible({ timeout: appTimeout })
   await expect(page.locator('#result-score')).toHaveText('10')
   await expect(page.locator('#result-zone')).toHaveText('FOREST')
   await expect.poll(() => nativeFeedback.evaluate(calls => calls.haptics)).toBeGreaterThan(0)

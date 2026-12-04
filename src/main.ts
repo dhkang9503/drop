@@ -119,16 +119,13 @@ function boot(platform: Platform) {
     }
   }
 
-  function prepareImage() {
-    const captured = game
+  async function prepareImage(captured: Game) {
     imageRequested = true
-    void resultImage({ score: game.score, tower: game.tower, perfect: game.perfect, maxStreak: game.maxStreak, newBest })
-      .catch(() => undefined)
-      .then(file => {
-        if (game !== captured || game.phase !== 'RESULT') return
-        preparedImage = file
-        view.setShareReady(true)
-      })
+    const file = await resultImage({ score: captured.score, tower: captured.tower, perfect: captured.perfect,
+      maxStreak: captured.maxStreak, newBest }).catch(() => undefined)
+    if (game !== captured || game.phase !== 'RESULT') return
+    preparedImage = file
+    view.setShareReady(true)
   }
 
   async function share() {
@@ -136,6 +133,11 @@ function boot(platform: Platform) {
     sharing = true
     const result = game
     try {
+      if (platform.native && !imageRequested) {
+        view.setShareReady(false)
+        await prepareImage(result)
+      }
+      if (game !== result || game.phase !== 'RESULT') return
       const outcome = preparedImage ? await platform.share(preparedImage, game.score, sceneryAt(game.score).label) : 'fallback'
       if (game !== result || game.phase !== 'RESULT') return
       if (outcome === 'fallback') view.configureShare(true, Boolean(preparedImage))
@@ -254,7 +256,11 @@ function boot(platform: Platform) {
       active?.x, active?.bottom, effectsTime, skyTime, scene.reduceMotion, windTutorial, scene.revision, view.canvas.width, view.canvas.height].join(',')
     if (signature !== previous) {
       scene.draw(game, phase === 'HOME', windTutorial)
-      if (phase === 'RESULT' && !imageRequested) prepareImage()
+      if (phase === 'RESULT' && !imageRequested) {
+        // Native sharing can encode on demand, so it never delays the result screen.
+        if (platform.native) view.setShareReady(true)
+        else void prepareImage(game)
+      }
       previous = signature
     }
     const musicZone = game.phase === 'HOME' || game.phase === 'PAUSED' || game.phase === 'RESULT' ? undefined : sceneryAt(game.score).music
