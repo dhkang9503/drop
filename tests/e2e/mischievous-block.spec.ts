@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { CAMEO_KEY } from '../../src/storage/cameo'
 import { seedPlay } from './seed'
 import { TouchGame } from './touch'
 
@@ -6,9 +7,20 @@ function overlaps(a: NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>, b
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 }
 
-test('a failed landing peeks from the far edge without blocking a touch retry', async ({ page }, info) => {
+async function openWithExistingBest(page: Page) {
   await seedPlay(page)
-  await page.goto('/')
+  await page.addInitScript(() => {
+    Math.random = () => .99
+    const key = 'drop.records.v6'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      version: 6, days: [{ day: '2026-01-01', score: 2, rules: 6 }],
+    }))
+  })
+  await page.goto('/?cameo=always')
+}
+
+test('a failed landing peeks from the far edge without blocking a touch retry', async ({ page }, info) => {
+  await openWithExistingBest(page)
   await page.getByRole('button', { name: '설정' }).tap()
   await page.locator('#sound').tap()
   await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'false')
@@ -44,25 +56,27 @@ test('a failed landing peeks from the far edge without blocking a touch retry', 
   await page.getByRole('button', { name: '다시 플레이' }).tap()
   await expect(cameo).toHaveCount(0)
   await touch.score(0)
+  await page.reload()
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  expect(await page.evaluate(key => localStorage.getItem(key), CAMEO_KEY)).toBe('10')
   await touch.place(1, 180)
   await touch.aim(2, 78)
   await touch.tap()
-  await expect(cameo).toHaveAttribute('data-edge', 'right')
   await expect(page.locator('#result')).toBeVisible()
   await expect(cameo).toHaveCount(0)
+  expect(await page.evaluate(key => localStorage.getItem(key), CAMEO_KEY)).toBe('9')
 })
 
 test('reduced motion keeps a still expression and home clears it immediately', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await seedPlay(page)
-  await page.goto('/')
+  await openWithExistingBest(page)
   await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
   const touch = await TouchGame.attach(page)
   await touch.place(1, 180)
-  await touch.aim(2, 282)
+  await touch.aim(2, 78)
   await touch.tap()
   const cameo = page.locator('.mischievous-block')
-  await expect(cameo).toBeAttached()
+  await expect(cameo).toHaveAttribute('data-edge', 'right')
   const properties = await cameo.evaluate(element => {
     const [fade, ...others] = element.getAnimations({ subtree: true })
     fade.pause()

@@ -1,25 +1,5 @@
 import { WIDTH } from '../engine/rules'
 
-export const CAMEO_POLICIES = {
-  web: { enabled: true, chance: 1, cooldownGames: 0, allowNewBest: true },
-  app: { enabled: false, chance: .05, cooldownGames: 10, allowNewBest: false },
-} as const
-
-type CameoPolicy = { chance: number; cooldownGames: number; allowNewBest: boolean }
-
-export function createCameoRoll(policy: CameoPolicy, random = Math.random) {
-  let remaining = 0
-  return (failed: boolean, newBest: boolean) => {
-    if (remaining > 0) {
-      remaining--
-      return false
-    }
-    if (!failed || (newBest && !policy.allowNewBest) || random() >= policy.chance) return false
-    remaining = policy.cooldownGames
-    return true
-  }
-}
-
 const artwork = `
 <svg viewBox="0 0 72 54" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <defs>
@@ -53,14 +33,9 @@ const duration = 1450
 
 export class MischievousBlock {
   private element?: HTMLElement
-  private readonly roll: ReturnType<typeof createCameoRoll>
+  constructor(private readonly stage: HTMLElement) {}
 
-  constructor(private readonly stage: HTMLElement, policy: CameoPolicy) {
-    this.roll = createCameoRoll(policy)
-  }
-
-  roundEnd(failedX: number | undefined, newBest: boolean, reducedMotion: boolean) {
-    if (!this.roll(failedX !== undefined, newBest) || failedX === undefined) return
+  show(failedX: number, reducedMotion: boolean) {
     this.clear()
     const right = failedX < WIDTH / 2
     const element = document.createElement('div')

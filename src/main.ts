@@ -10,11 +10,12 @@ import { View, type Action } from './ui/view'
 import { Calendar } from './ui/calendar'
 import { mountTestBanner } from './ui/banner'
 import { Onboarding } from './ui/onboarding'
-import { CAMEO_POLICIES, MischievousBlock } from './ui/mischievous-block'
+import { MischievousBlock } from './ui/mischievous-block'
 import { androidBuild, messages as m } from './ui/messages'
 import { browserPlatform, type Platform } from './platform/platform'
 import { Recorder, type Replay } from './replay/replay'
 import { PreferenceStore } from './storage/preferences'
+import { CAMEO_POLICY, createCameoRoll } from './storage/cameo'
 import { Records, saveReplay } from './storage/records'
 import { registerOfflineUpdates } from './offline/updates'
 import './ui/style.css'
@@ -36,8 +37,9 @@ function boot(platform: Platform) {
   const scene = new Scene(view.canvas)
   const resizeScene = responsiveScene(scene, view.stage)
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
-  const cameoPolicy = androidBuild ? CAMEO_POLICIES.app : CAMEO_POLICIES.web
-  const cameo = cameoPolicy.enabled ? new MischievousBlock(view.stage, cameoPolicy) : undefined
+  const cameo = new MischievousBlock(view.stage)
+  const forceCameo = import.meta.env.DEV && new URLSearchParams(location.search).get('cameo') === 'always'
+  const rollCameo = createCameoRoll(driver, forceCameo ? 1 : CAMEO_POLICY.chance)
   let game = new Game(ENDLESS_RULES)
   let since = performance.now()
   let previous = ''
@@ -72,13 +74,13 @@ function boot(platform: Platform) {
     records.finish(game.score)
     platform.native?.releaseAudio()
     if (replay) saveReplay(driver, replay, newBest)
-    cameo?.roundEnd(failedX, newBest, settings.reducedMotion ?? motion.matches)
+    if (failedX !== undefined && rollCameo(newBest)) cameo.show(failedX, settings.reducedMotion ?? motion.matches)
   }
 
   function start() {
     input.reset()
     finish()
-    cameo?.clear()
+    cameo.clear()
     records.refresh()
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]
     const grace = settings.firstPlay && !records.hasRecords
@@ -182,7 +184,7 @@ function boot(platform: Platform) {
       case 'restart': start(); break
       case 'home':
         finish()
-        cameo?.clear()
+        cameo.clear()
         input.reset()
         feedback.pause()
         game.home()
