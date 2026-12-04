@@ -45,9 +45,26 @@ test('records a full play across midnight and opens the calendar from home', asy
 
   await play()
   await touch.score(0)
-  for (let n = 1; n <= 4; n++) await touch.place(n, 180)
-  await expect(page.locator('#landing-combo')).toHaveText('COMBO ×3')
-  await expect(page.locator('#timer-bonus')).toBeVisible()
+  for (let n = 1; n <= 3; n++) await touch.place(n, 180)
+  await touch.aim(4, 180)
+  const feedback = await page.evaluateHandle(() => {
+    const bonus = document.querySelector('#timer-bonus')!
+    const combo = document.querySelector('#landing-combo')!
+    const seen = { bonus: false, combo: false }
+    const observer = new MutationObserver(() => {
+      seen.bonus ||= bonus.textContent === '+1s' && bonus.getClientRects().length > 0
+      seen.combo ||= combo.textContent === 'COMBO ×3' && combo.getClientRects().length > 0
+    })
+    observer.observe(document.querySelector('#hud')!, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'],
+    })
+    return { seen, observer }
+  })
+  await touch.tap()
+  await touch.score(4)
+  await expect.poll(() => feedback.evaluate(({ seen }) => seen)).toEqual({ bonus: true, combo: true })
+  await feedback.evaluate(({ observer }) => observer.disconnect())
+  await feedback.dispose()
   await page.clock.setFixedTime(new Date('2028-02-29T15:01:00Z'))
   await touch.aim(5, 285)
   await touch.tap()
