@@ -9,6 +9,7 @@
 | 캐릭터 PR #15 | 완료 | 웹 CI를 통과하고 `ecb5813b00bbcf3368fab72b3d8f37ffb8a3eac4`로 병합했다. Cloudflare 및 공개 번들의 빌드 SHA를 확인했다. |
 | 고정 QA APK 서명 | 완료 | GitHub Actions에 네 Secret과 인증서 지문 Variable을 등록했다. [#16 고정 서명 검사](https://github.com/dhkang9503/drop/actions/runs/47332279152)와 [v0.11.0 기준 APK 검사](https://github.com/dhkang9503/drop/actions/runs/47332369476)에서 APK의 실제 SHA-256 인증서 지문이 등록값과 일치했다. |
 | Android PR #16 | 완료 | Android 및 웹 CI를 통과하고 `6517c01589c04e64c9ef82a036b80c1c30ecd274`로 병합했다. 빠른 화면 잠금에서도 게임과 타이머가 일시정지되도록 화면 꺼짐 이벤트를 처리한다. |
+| 고정 QA APK 업데이트 | 완료 | API 36 에뮬레이터에서 서로 다른 CI 실행의 v0.11.0 (1100)에서 v0.12.0 (1200)으로 앱 삭제 없이 업데이트했다. 최고 기록, 일별 기록, 설정과 캐릭터 쿨다운을 확인했다. [교차 업데이트 검사](https://github.com/dhkang9503/drop/actions/runs/47355323319) |
 | 0.12의 QA APK, 그래픽과 등록 문구 | 완료 | QA APK는 파일 체크섬과 서명을 확인한다. [영어·한국어 등록 문구](play-store/LISTING.md)와 [그래픽](play-store/images)을 함께 사용한다. |
 | Play 업로드 서명과 실제 계정 설정 | PM 설정 필요 | Play App Signing, 업로드 키, 검증된 AdMob ID, Play RSA 공개 키가 필요하다. |
 | 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. 저장소에 설치된 실제 설정으로 빌드한 AAB는 별도 결과다. |
@@ -143,7 +144,7 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 회귀 결과, 스크린샷 출처와 APK 확인 링크는 해당 PR과 CI Artifact에 연결한다. 코드와 QA 디바이스로 검증할 수 있는 항목의 범위는 초기 실행, 화면 안전 영역, 터치와 타이머, 오프라인, 음악·햅틱 호출, 날짜별 기록, 이미지 공유·취소, 테스트 배너와 광고 제거, 백그라운드 전환 및 반복 실행이다. 실기기와 실제 계정으로 확인할 세부 항목은 위 표를 따른다.
 
 - 56개 단위 테스트, Vite 프로덕션 빌드, Cloudflare 드라이런, 모바일 화면에서 공식 웹페이지의 링크 동작을 로컬에서 확인했다.
-- API 36 에뮬레이터에서 로컬 서명 v0.11.0의 테스트 기록·설정·쿨다운을 v0.12.0 업데이트 후 보존했다. 고정 QA 키를 사용하는 CI 간 업데이트 증거는 `previous_run_id`를 지정한 Android 검사와 그 Artifact에 기록한다. 실제 Play 배포 APK의 업데이트는 Play App Signing 설정 후 테스트 트랙에서 확인한다.
-- Google 테스트 배너 검사에서 광고 로딩과 에뮬레이터 대기 시간 때문에 게임 타이머가 먼저 진행될 수 있었다. 테스트에서 WebView 게임 시계만 제어해 착지, 타이머 및 광고 영역 경계 입력 결과를 반복해서 확인한다. 테스트 배너 로딩은 실제 Google SDK에 맡기고 터치와 스와이프는 Android 입력으로 수행한다. Google 이미지의 시스템 오류 대화상자에 대비하고, DROP 프로세스의 충돌과 ANR은 로그에서 별도로 검사한다.
+- 고정 서명 v0.11.0을 비행기 모드에서 설치하고 10점을 기록했다. 다른 CI 실행의 고정 서명 v0.12.0으로 덮어쓴 후 기록·설정·쿨다운이 유지됐다. [기준 빌드](https://github.com/dhkang9503/drop/actions/runs/47332369476) · [검증 빌드](https://github.com/dhkang9503/drop/actions/runs/47355323319) 앱 서명이 다른 과거 테스트 APK와 실제 Play 배포 APK의 업데이트는 각 설치의 인증서와 배포 경로에서 확인한다.
+- Google 테스트 배너 검사에서 광고 로딩 대기 중 타이머가 먼저 진행됐고, 같은 에뮬레이터의 비행기 모드 시험 뒤 네이티브 광고 로딩이 불안정했다. `verify_test_banner`를 켜면 오프라인 AOSP 검사와 온라인 Google APIs 검사를 별도 에뮬레이터에서 함께 실행한다. 온라인 검사는 네트워크와 실제 SDK 로딩을 기다리고, 착지 및 광고 경계 제스처를 확인할 때 WebView 게임 시계를 제어한다. 두 환경에서 DROP 프로세스의 충돌과 ANR을 별도로 검사한다.
 - 로컬 엔진 부하 시험은 60초를 완료했다. 플랫폼의 실제 기기 성능과 배터리 사용량은 이 결과에 포함되지 않는다.
 - 검사 목적으로 빌드한 Debug 번들의 무결성, API 36, Billing 9.1.0 및 네이티브 라이브러리 부재를 확인했다. AAB 검사에서 Debug 패키지, Mock Billing 진입점과 테스트·업로드 인증서 중복을 각각 거부하는 것도 확인했다. [출시 설정 검사 CI](https://github.com/dhkang9503/drop/actions/runs/47333294921)
