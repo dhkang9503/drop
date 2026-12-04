@@ -1,8 +1,9 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { compensatedAim } from '../../src/bots/bots'
 import { Game } from '../../src/engine/game'
-import { ENDLESS_RULES, WORLD_LABELS } from '../../src/engine/rules'
+import { ENDLESS_RULES } from '../../src/engine/rules'
 import { material } from '../../src/render/palette'
+import { sceneryAt } from '../../src/render/scenery'
 import { seedPlay } from './seed'
 import { TouchGame } from './touch'
 
@@ -250,7 +251,7 @@ test('pause protects a live timer and a timeout drops exactly once', async ({ pa
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('drop.replay.v6.recent')!).drops.map((drop: { timing: { automatic: boolean } }) => drop.timing.automatic))).toEqual([false, true])
 })
 
-test('crosses all six worlds with no gates and continues beyond Galaxy', async ({ page }, info) => {
+test('plays across scenery transitions and accepts native touch during a crossfade', async ({ page }, info) => {
   test.skip(!['iphone-webkit', 'pixel-chromium'].includes(info.project.name), 'One complete run per engine')
   test.setTimeout(160_000)
   await seedPlay(page)
@@ -275,17 +276,27 @@ test('crosses all six worlds with no gates and continues beyond Galaxy', async (
         expect(timer.max - timer.now).toBeLessThan(1400)
       } else await expect(hint).toBeHidden()
     }
-    if ((n - 1) % 8 === 0) {
-      await expect(page.locator('#hud-zone')).toHaveText(WORLD_LABELS[model.zone])
-      await screenshot(page, info, `world-${model.zone}`)
+    if ((n - 1) % 10 === 0) {
+      await expect(page.locator('#hud-zone')).toHaveText(sceneryAt(n - 1).label)
+      await screenshot(page, info, `world-${n - 1}`)
     }
-    if (n === 8) {
+    if (n === 10) {
       const sample = auditTransition(page)
       await touch.tap()
+      await touch.score(10)
+      await expect.poll(() => touch.aimX(11), { intervals: [16, 30, 60] }).not.toBeNull()
+      const from = (await touch.aimX(11))!
+      const dx = from < 180 ? 24 : -24
+      await touch.swipe(dx)
+      await expect.poll(async () => Math.abs((await touch.aimX(11) ?? Infinity) - from - dx)).toBeLessThan(2)
       const observed = await sample
-      expect(observed).toMatchObject({ firstFraction: 0, overlaps: [] })
+      expect(observed.overlaps).toEqual([])
+      expect(observed.firstFraction).toBeGreaterThanOrEqual(0)
+      expect(observed.firstFraction).toBeLessThan(6)
       expect(observed.framesWithFeedback).toBeGreaterThan(0)
       expect(observed.skyColors).toBeGreaterThan(3)
+      expect(observed.clockDuringBlend).toBe(true)
+      expect(observed.swipeDuringBlend).toBe(true)
       await info.attach('transition-frames', { body: JSON.stringify(observed), contentType: 'application/json' })
     } else await touch.tap()
     await touch.score(n)
@@ -294,7 +305,7 @@ test('crosses all six worlds with no gates and continues beyond Galaxy', async (
     model.tick(model.fallDuration + model.cameraMs + .000001)
     expect(model.score).toBe(n)
   }
-  await expect(page.locator('#hud-zone')).toHaveText('GALAXY')
+  await expect(page.locator('#hud-zone')).toHaveText('CLOUDS')
   await expect(page.locator('#aim-timer')).toBeVisible()
   const next = model.active!
   await touch.aim(45, next.flight!.wind < 0 ? 80 : 280, next.flight?.weight)
@@ -307,7 +318,8 @@ test('crosses all six worlds with no gates and continues beyond Galaxy', async (
 })
 
 function auditTransition(page: Page) {
-  return page.evaluate(() => new Promise<{ firstFraction: number; overlaps: string[]; framesWithFeedback: number; skyColors: number }>(resolve => {
+  type Sample = { firstFraction: number; overlaps: string[]; framesWithFeedback: number; skyColors: number; clockDuringBlend: boolean; swipeDuringBlend: boolean }
+  return page.evaluate(() => new Promise<Sample>(resolve => {
     const score = document.querySelector('#score')!
     const nodes = ['#score', '#aim-timer', '#timer-bonus', '#landing-grade', '#landing-combo', '.hud-world', '.hud-pause']
       .map(selector => document.querySelector<HTMLElement>(selector)!)
@@ -317,19 +329,30 @@ function auditTransition(page: Page) {
     let start: number | undefined
     let firstFraction = -1
     let framesWithFeedback = 0
+    let clockDuringBlend = false
+    let swipeDuringBlend = false
+    const observeSwipe = (event: PointerEvent) => {
+      if (start !== undefined && performance.now() - start < 900 && event.isTrusted && event.pointerType === 'touch') swipeDuringBlend = true
+    }
+    document.addEventListener('pointermove', observeSwipe)
     const frame = (now: number) => {
-      if (score.textContent === '8') {
+      if (score.textContent === '10') {
         start ??= now
         const rects = nodes.map(node => node.getBoundingClientRect())
         if (rects.every(r => r.width)) framesWithFeedback++
         if (firstFraction < 0 && rects[1].width) firstFraction = parseFloat(nodes[1].style.getPropertyValue('--timer-spent'))
+        if (rects[1].width && now - start < 800 && parseFloat(nodes[1].style.getPropertyValue('--timer-spent')) > 0) clockDuringBlend = true
         colors.add(sky.getImageData(7, 7, 1, 1).data.join(','))
         rects.forEach((a, i) => rects.slice(i + 1).forEach((b, j) => {
           if (a.width && b.width && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
             overlap.add(`${nodes[i].id || nodes[i].className}/${nodes[i + j + 1].id || nodes[i + j + 1].className}`)
           }
         }))
-        if (now - start > 950) { resolve({ firstFraction, overlaps: [...overlap], framesWithFeedback, skyColors: colors.size }); return }
+        if (now - start > 1000) {
+          document.removeEventListener('pointermove', observeSwipe)
+          resolve({ firstFraction, overlaps: [...overlap], framesWithFeedback, skyColors: colors.size, clockDuringBlend, swipeDuringBlend })
+          return
+        }
       }
       requestAnimationFrame(frame)
     }

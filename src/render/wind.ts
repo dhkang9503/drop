@@ -1,4 +1,5 @@
 import type { Flight } from '../engine/rules'
+import type { Scenery } from './scenery'
 
 export function windSignal(flight?: Flight) {
   const wind = flight?.wind ?? 0
@@ -14,9 +15,10 @@ export function windSignal(flight?: Flight) {
   }
 }
 
-export function windPalette(world: number) {
-  // Wind occupies the sky near the active block, including the bright cloud and sunset fields.
-  return world < 3
-    ? { face: '#fff1e5', edge: '#343050', haze: '#ffd8b7', alpha: .83 }
-    : { face: '#f5eeff', edge: '#141a36', haze: world === 3 ? '#bbf5e4' : '#d3bcff', alpha: .96 }
+const brightSkies = new Set<Scenery['key']>(['sunset', 'forest', 'mountains', 'clouds', 'cloudSea', 'redPlanet', 'gasGiant'])
+const warmWind = { face: '#fff1e5', edge: '#29243d', haze: '#ffead5', alpha: .9, bright: true } as const
+const coolWind = { face: '#f5eeff', edge: '#14172c', haze: '#e2d7fb', alpha: .98, bright: false } as const
+
+export function windPalette(scenery: Scenery) {
+  return brightSkies.has(scenery.key) ? warmWind : coolWind
 }

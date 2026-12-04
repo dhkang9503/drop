@@ -2,7 +2,7 @@ import { randomAt } from './random'
 import { blockPlan } from './flight'
 import { choiceBlock, journeyPlan, JOURNEY_LENGTH, STAGE_CLEAR_MS, STAGE_SIZE, stageFor, type Candidates, type Choice } from './journey'
 import { aimLimit, CLOCK_EPSILON, PRESSURE_VERSION, TUTORIAL_GRACE, type Pressure, type AimTimer, type DropTiming } from './pressure'
-import { type Block, type Rules, DEFAULT_RULES, ENDLESS_VERSION, endlessZone, WIDTH, aimInBounds, distanceFor, fallDistance, fallMs, heightFor, isEndlessVersion, judge, topOf, widthFor, zoneFor } from './rules'
+import { type Block, type Rules, DEFAULT_RULES, ENDLESS_VERSION, endlessBand, WIDTH, aimInBounds, distanceFor, fallDistance, fallMs, heightFor, isEndlessVersion, judge, topOf, widthFor, zoneFor } from './rules'
 
 export type Phase = 'HOME' | 'AIMING' | 'FALLING' | 'RESOLVING' | 'GAME_OVER_ANIMATION' | 'RESULT' | 'PAUSED' | 'CHOOSING' | 'STAGE_CLEAR'
 export type ClassicMode = 'normal' | 'daily'
@@ -29,7 +29,7 @@ export class Game {
   streak = 0
   maxStreak = 0
   private cleared?: StageClear
-  worldChange?: { from: number; at: number }
+  bandChange?: { from: number; at: number }
   choices?: Candidates
   onGate?: (kind: 'skip' | Choice, at: number) => void
   onLanding?: (landing: Landing) => void
@@ -48,7 +48,7 @@ export class Game {
   get height() { return topOf(this.top) }
   get isEndless() { return isEndlessVersion(this.rules.version) }
   get isJourney() { return !this.isEndless && this.session.mode === 'journey' }
-  get zone() { return this.isEndless ? endlessZone(this.score) : this.isJourney ? stageFor(this.score + 1) : zoneFor(this.score + 1) }
+  get progressionBand() { return this.isEndless ? endlessBand(this.score) : this.isJourney ? stageFor(this.score + 1) : zoneFor(this.score + 1) }
   get cameraMs() { return this.rules.version === 1 ? V1_CAMERA_MS : CAMERA_MS }
   get nearRecord() {
     const best = this.session.best ?? 0
@@ -59,7 +59,7 @@ export class Game {
   }
   get isTimed() { return this.isEndless || this.rules.version === PRESSURE_VERSION }
   get timerLimit() {
-    return this.isTimed && this.score >= (this.session.historical ?? 0) ? aimLimit(this.zone, this.session.pressure ?? 'standard', this.streak > 0) : undefined
+    return this.isTimed && this.score >= (this.session.historical ?? 0) ? aimLimit(this.progressionBand, this.session.pressure ?? 'standard', this.streak > 0) : undefined
   }
   get lastDropTiming() { return this.dropTiming }
   get aimStartedAt() { return this.time - this.phaseTime + this.graceDelay }
@@ -89,7 +89,7 @@ export class Game {
     this.dropTiming = undefined
     this.nextLandingId = 0
     this.cleared = this.choices = undefined
-    this.worldChange = undefined
+    this.bandChange = undefined
     this.spawn()
   }
 
@@ -189,7 +189,7 @@ export class Game {
         else if (this.cleared) this.change('STAGE_CLEAR')
         else {
           this.spawn()
-          // The live clock begins with a full timer on the first frame of a new world.
+          // The live clock begins with a full timer on the first frame of a new difficulty band.
           if (presentNewWorld && this.isEndless && (this.landing?.zoneUp ||
             (this.rules.version === ENDLESS_VERSION && this.active?.flight?.wind))) return
         }
@@ -256,15 +256,15 @@ export class Game {
       this.maxStreak = Math.max(this.maxStreak, this.streak)
     }
     const success = result.grade !== 'FAIL'
-    const previousZone = this.zone
+    const previousBand = this.progressionBand
     if (success) {
       this.tower.push(block)
-      if (this.zone !== previousZone) this.worldChange = { from: previousZone, at: this.time }
+      if (this.progressionBand !== previousBand) this.bandChange = { from: previousBand, at: this.time }
       if (this.isJourney && this.score % STAGE_SIZE === 0) this.cleared = { final: this.score === JOURNEY_LENGTH }
     }
     const best = this.session.best ?? 0
     this.landing = { ...result, block, streak: this.streak, at: this.time, id: ++this.nextLandingId, aimX: this.dropX, timing: this.dropTiming,
-      newRecord: success && (this.isEndless || best >= 10) && this.score === best + 1, zoneUp: success && this.zone !== previousZone }
+      newRecord: success && (this.isEndless || best >= 10) && this.score === best + 1, zoneUp: success && this.progressionBand !== previousBand }
     this.change('RESOLVING')
     this.onLanding?.(this.landing)
   }

@@ -1,4 +1,4 @@
-import { aimInBounds, DEFAULT_RULES, keepInBounds, landingWindow, overlapFor, widthFor, WIDTH, WORLD_LABELS,
+import { aimInBounds, DEFAULT_RULES, keepInBounds, landingWindow, overlapFor, widthFor, WIDTH, PROGRESSION_BAND_LABELS,
   type Block, type Rules, type Size } from './rules'
 import { CALM, planFlight, sizedWidth, WORLD_WIND } from './flight'
 import { randomAt } from './random'
@@ -7,11 +7,11 @@ export const JOURNEY_VERSION = 3
 export const JOURNEY_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, version: JOURNEY_VERSION })
 export const STAGE_SIZE = 8
 export const STAGE_CLEAR_MS = 1350
-export const JOURNEY_LENGTH = STAGE_SIZE * WORLD_LABELS.length
+export const JOURNEY_LENGTH = STAGE_SIZE * PROGRESSION_BAND_LABELS.length
 export type Choice = 'small' | 'large'
 export type Candidates = { small: Block; large: Block }
 
-export const stageFor = (n: number) => Math.min(WORLD_LABELS.length - 1, Math.floor((Math.max(1, n) - 1) / STAGE_SIZE))
+export const stageFor = (n: number) => Math.min(PROGRESSION_BAND_LABELS.length - 1, Math.floor((Math.max(1, n) - 1) / STAGE_SIZE))
 
 export function journeyPlan(seed: number, n: number, under: Block | undefined, rules: Readonly<Rules>) {
   const zone = stageFor(n)

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { compensatedAim, playBot } from '../../src/bots/bots'
 import { Game } from '../../src/engine/game'
 import { AIM_WINDOWS, PERFECT_BONUS } from '../../src/engine/pressure'
-import { ENDLESS_RULES, FIRST_ENDLESS_RULES, endlessZone, WIDTH } from '../../src/engine/rules'
+import { ENDLESS_RULES, FIRST_ENDLESS_RULES, endlessBand, WIDTH } from '../../src/engine/rules'
 import { Playback, Recorder, stats, validReplay } from '../../src/replay/replay'
 
 it('keeps the existing clock lengths and a full timer when the next world is first painted', () => {
@@ -14,13 +14,13 @@ it('keeps the existing clock lengths and a full timer when the next world is fir
     const changesWorld = n <= 40 && n % 8 === 0
     game.tick(game.fallDuration + game.cameraMs + (changesWorld ? 180 : .000001), true)
     expect(game.score).toBe(n)
-    expect(game.zone).toBe(endlessZone(n))
+    expect(game.progressionBand).toBe(endlessBand(n))
     expect(game.phase).toBe('AIMING')
-    const limit = AIM_WINDOWS[game.zone] + (n >= 2 ? PERFECT_BONUS : 0)
+    const limit = AIM_WINDOWS[game.progressionBand] + (n >= 2 ? PERFECT_BONUS : 0)
     expect(game.aimTimer?.limit).toBe(limit)
     if (changesWorld) {
       expect(game.aimTimer?.remaining).toBe(limit)
-      expect(game.worldChange?.from).toBe(game.zone - 1)
+      expect(game.bandChange?.from).toBe(game.progressionBand - 1)
     }
     if (game.active?.flight?.wind) expect(game.aimTimer?.remaining).toBe(limit)
   }
@@ -75,7 +75,7 @@ it('follows the same wind curve in Cloud, Aurora, Space and Galaxy', () => {
     game.aimBy(aim - game.active!.x)
     const flight = game.active!.flight!
     game.drop()
-    if (flight.wind) gusts.add(game.zone)
+    if (flight.wind) gusts.add(game.progressionBand)
     game.tick(flight.duration / 2)
     expect(game.active!.x - aim).toBeCloseTo(flight.wind / 4, 8)
     game.tick(flight.duration / 2 + game.cameraMs + 1e-6)

@@ -1,7 +1,8 @@
 import type { Game } from '../engine/game'
 import { DEFAULT_EFFECTS_VOLUME, DEFAULT_MUSIC_VOLUME } from '../audio/sound'
 import { APP_VERSION, BUILD_ID } from '../build'
-import { clamp, WORLD_LABELS } from '../engine/rules'
+import { clamp } from '../engine/rules'
+import { sceneryFor } from '../render/scenery'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
 import type { Preferences } from '../storage/preferences'
 
@@ -205,12 +206,13 @@ export class View {
       if (this.result.hidden) this.get('share-status').hidden = true
       this.stage.dataset.motion = reducedMotion ? 'reduce' : 'full'
       this.text('hud-best', String(best))
-      this.text('hud-zone', WORLD_LABELS[game.zone])
+      const scenery = sceneryFor(game.score, game.progressionBand, game.isEndless)
+      this.text('hud-zone', scenery.label)
       this.text('score', String(game.score))
       if (!this.result.hidden) {
         this.text('result-score', String(game.score))
         this.text('result-label', game.score > (game.session.best ?? 0) ? '새 최고 기록' : '완성된 탑')
-        this.text('result-zone', WORLD_LABELS[game.zone])
+        this.text('result-zone', scenery.label)
         this.text('result-perfect', String(game.perfect))
         this.text('result-streak', String(game.maxStreak))
       }

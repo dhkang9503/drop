@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { ACCURACY, playBot, type Bot } from '../src/bots/bots'
 import { randomAt, seedFrom } from '../src/engine/random'
-import { ENDLESS_RULES, FIRST_ENDLESS_RULES, WORLD_LABELS, endlessZone } from '../src/engine/rules'
+import { ENDLESS_RULES, FIRST_ENDLESS_RULES, PROGRESSION_BAND_LABELS, endlessBand } from '../src/engine/rules'
 
 const folder = process.env.DROP_REPORT_DIR ?? 'work/reports'
 const rules = { rules: process.argv.includes('--v7') ? FIRST_ENDLESS_RULES : ENDLESS_RULES, pressure: 'standard' } as const
@@ -33,7 +33,7 @@ const models = [
 const results = models.map(({ name, bot, time, jitter }) => {
   const scores: number[] = []
   const attempts = Array.from({ length: ceiling + 1 }, () => ({ seen: 0, failed: 0, automatic: 0 }))
-  const arrival = WORLD_LABELS.map(() => 0)
+  const arrival = PROGRESSION_BAND_LABELS.map(() => 0)
   for (let i = 0; i < samples; i++) {
     const seed = seedFrom(`endless/players/${i}`)
     const { game, events } = playBot({ ...rules, bot, accuracy: ACCURACY[name], seed, limit: ceiling, observe: true,
@@ -43,7 +43,7 @@ const results = models.map(({ name, bot, time, jitter }) => {
       },
     })
     scores.push(game.score)
-    for (let world = 0; world <= endlessZone(game.score); world++) arrival[world]++
+    for (let world = 0; world <= endlessBand(game.score); world++) arrival[world]++
     for (const { block, grade, timing } of events) {
       const attempt = attempts[block.n]
       attempt.seen++
@@ -55,7 +55,7 @@ const results = models.map(({ name, bot, time, jitter }) => {
   const percentile = (q: number) => scores[Math.ceil(q * scores.length) - 1]
   return { name, models: { accuracy: ACCURACY[name], thinkMs: time, jitterMs: jitter }, median: percentile(.5),
     p90: percentile(.9), p99: percentile(.99), ceilingReached: scores.filter(score => score === ceiling).length,
-    worldReachPercent: Object.fromEntries(WORLD_LABELS.map((name, i) => [name, 100 * arrival[i] / samples])),
+    worldReachPercent: Object.fromEntries(PROGRESSION_BAND_LABELS.map((name, i) => [name, 100 * arrival[i] / samples])),
     perBlock: attempts.flatMap(({ seen, failed, automatic }, block) => seen
       ? [{ block, seen, failureRate: failed / seen, timeoutRate: automatic / seen }] : []),
   }

@@ -1,4 +1,4 @@
-import { WORLD_LABELS } from '../engine/rules'
+import { sceneryAt } from '../render/scenery'
 import { localDay, type Records } from '../storage/records'
 
 // Calendar arithmetic uses UTC fields; only the current day comes from the device's time zone.
@@ -122,13 +122,14 @@ export class Calendar {
       cell.append(date)
       const entry = this.records.get(day)
       if (entry) {
+        const scenery = sceneryAt(entry.score)
         const score = document.createElement('strong')
         score.textContent = String(entry.score)
-        cell.dataset.world = String(entry.world)
-        cell.title = `${WORLD_LABELS[entry.world]} · ${entry.score}`
+        cell.style.setProperty('--day-color', scenery.tile)
+        cell.title = `${scenery.label} · ${entry.score}`
+        cell.setAttribute('aria-label', `${day} · ${entry.score}층 · ${scenery.label}`)
         cell.append(score)
-      }
-      cell.setAttribute('aria-label', entry ? `${day} · ${entry.score}층 · ${WORLD_LABELS[entry.world]}` : day)
+      } else cell.setAttribute('aria-label', day)
       if (day === today) cell.setAttribute('aria-current', 'date')
       if (day > today) cell.setAttribute('aria-disabled', 'true')
       return cell

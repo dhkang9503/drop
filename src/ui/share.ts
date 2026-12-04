@@ -1,6 +1,6 @@
-import { HEIGHT, WIDTH, WORLD_LABELS } from '../engine/rules'
+import { HEIGHT, WIDTH } from '../engine/rules'
 
-export async function resultImage(scene: HTMLCanvasElement, region: { x: number; y: number; width: number; height: number }, score: number, world: number) {
+export async function resultImage(scene: HTMLCanvasElement, region: { x: number; y: number; width: number; height: number }, score: number, scenery: string) {
   const image = document.createElement('canvas')
   image.width = WIDTH * 3
   image.height = HEIGHT * 3
@@ -19,7 +19,7 @@ export async function resultImage(scene: HTMLCanvasElement, region: { x: number;
   context.font = '900 40px system-ui, sans-serif'
   context.fillText(String(score), WIDTH / 2, 77)
   context.font = '700 11px system-ui, sans-serif'
-  context.fillText(WORLD_LABELS[world], WIDTH / 2, 99)
+  context.fillText(scenery, WIDTH / 2, 99)
   const blob = await new Promise<Blob | null>(resolve => image.toBlob(resolve, 'image/png'))
   return blob ? new File([blob], `DROP-${score}-blocks.png`, { type: 'image/png' }) : undefined
 }

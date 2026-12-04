@@ -77,7 +77,7 @@ describe('DROP v2 rules', () => {
     const space = start()
     reach(space, 71)
     while (!space.active!.flight!.wind) place(space)
-    expect(space.zone).toBe(4)
+    expect(space.progressionBand).toBe(4)
     const flight = space.active!.flight!
     const x = compensatedAim(space)
     move(space, x)

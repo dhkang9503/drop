@@ -21,8 +21,8 @@ export const V1_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, versi
 export const FIRST_ENDLESS_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, version: FIRST_ENDLESS_VERSION })
 export const ENDLESS_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, version: ENDLESS_VERSION })
 
-export const WORLD_LABELS = ['GROUND', 'CITY', 'CLOUDS', 'AURORA', 'SPACE', 'GALAXY'] as const
-export const endlessZone = (score: number) => Math.min(WORLD_LABELS.length - 1, Math.floor(score / 8))
+export const PROGRESSION_BAND_LABELS = ['GROUND', 'CITY', 'CLOUDS', 'AURORA', 'SPACE', 'GALAXY'] as const
+export const endlessBand = (score: number) => Math.min(PROGRESSION_BAND_LABELS.length - 1, Math.floor(score / 8))
 
 export const ZONES = [
   { start: 1, name: '지상', label: 'GROUND', hint: '좌우로 움직이고, 탭해서 떨어뜨리세요.' },
