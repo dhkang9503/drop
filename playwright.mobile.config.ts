@@ -7,7 +7,7 @@ export default defineConfig({
   ...base,
   workers: 1,
   testIgnore: '**/*.production.ts',
-  testMatch: ['mobile-polish.spec.ts'],
+  testMatch: ['mobile-polish.spec.ts', 'mischievous-block.spec.ts'],
   use: base.use,
   projects: [
     { name: 'se-webkit', use: { ...devices['iPhone SE'], ...webkit } },

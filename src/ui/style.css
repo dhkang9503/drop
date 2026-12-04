@@ -72,6 +72,18 @@ html[data-platform="android"] .play-area { bottom: var(--safe-bottom); }
 .scene { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
 .overlay { position: absolute; inset: 0; pointer-events: none; isolation: isolate; }
 .overlay button, .modal { pointer-events: auto; }
+.mischievous-block {
+  position: absolute;
+  top: 148px;
+  left: 0;
+  width: 72px;
+  height: 54px;
+  pointer-events: none;
+}
+.mischievous-block[data-edge="right"] { left: auto; right: 0; }
+.mischievous-block svg { display: block; width: 100%; height: 100%; }
+.mischievous-block[data-edge="right"] .mischievous-block-face { transform: translateX(63px) scaleX(-1); }
+.mischievous-block-eyes { transform-box: fill-box; transform-origin: center; }
 .viewport::after {
   position: absolute;
   content: "";

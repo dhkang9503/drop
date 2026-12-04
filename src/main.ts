@@ -10,6 +10,7 @@ import { View, type Action } from './ui/view'
 import { Calendar } from './ui/calendar'
 import { mountTestBanner } from './ui/banner'
 import { Onboarding } from './ui/onboarding'
+import { CAMEO_POLICIES, MischievousBlock } from './ui/mischievous-block'
 import { androidBuild, messages as m } from './ui/messages'
 import { browserPlatform, type Platform } from './platform/platform'
 import { Recorder, type Replay } from './replay/replay'
@@ -35,6 +36,8 @@ function boot(platform: Platform) {
   const scene = new Scene(view.canvas)
   const resizeScene = responsiveScene(scene, view.stage)
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  const cameoPolicy = androidBuild ? CAMEO_POLICIES.app : CAMEO_POLICIES.web
+  const cameo = cameoPolicy.enabled ? new MischievousBlock(view.stage, cameoPolicy) : undefined
   let game = new Game(ENDLESS_RULES)
   let since = performance.now()
   let previous = ''
@@ -61,7 +64,7 @@ function boot(platform: Platform) {
     since = Math.max(now, since)
   }
 
-  function finish() {
+  function finish(failedX?: number) {
     if (ended) return
     ended = true
     records.refresh()
@@ -69,11 +72,13 @@ function boot(platform: Platform) {
     records.finish(game.score)
     platform.native?.releaseAudio()
     if (replay) saveReplay(driver, replay, newBest)
+    cameo?.roundEnd(failedX, newBest, settings.reducedMotion ?? motion.matches)
   }
 
   function start() {
     input.reset()
     finish()
+    cameo?.clear()
     records.refresh()
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]
     const grace = settings.firstPlay && !records.hasRecords
@@ -101,7 +106,7 @@ function boot(platform: Platform) {
     }
     game.onLanding = land => {
       replay = recorder.confirmed(game)
-      if (land.grade === 'FAIL') finish()
+      if (land.grade === 'FAIL') finish(land.block.x)
       else records.landing(game.score)
       feedback.play(land.grade, land.streak, land)
     }
@@ -177,6 +182,7 @@ function boot(platform: Platform) {
       case 'restart': start(); break
       case 'home':
         finish()
+        cameo?.clear()
         input.reset()
         feedback.pause()
         game.home()
