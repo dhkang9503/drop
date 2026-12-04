@@ -216,7 +216,7 @@ jobs:
           fi
           npx tsx scripts/android/smoke.ts "${candidate[0]}" work/android-smoke "${baseline[@]}"
       - name: Verify the Google test banner and native Mock Billing
-        if: inputs.verify_test_banner
+        if: ${{ !cancelled() && inputs.verify_test_banner }}
         run: npx tsx scripts/android/monetization-smoke.ts work/android-apk/*.apk work/android-smoke
       - name: Collect Android log
         if: always()

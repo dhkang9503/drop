@@ -21,7 +21,7 @@ async function open(mock?: string) {
   shell('am', 'start', '-n', `${pkg}/com.dhkang9503.drop.MainActivity`, ...(mock ? ['--es', 'drop_mock_billing', mock] : []))
   let pid = ''
   await expect.poll(() => {
-    pid = shell('pidof', pkg).split(/\s+/)[0]
+    pid = shell(`pidof ${pkg} || true`).split(/\s+/)[0]
     return pid
   }, { timeout }).toMatch(/^\d+$/)
   const page = await (await device.webView({ socketName: `webview_devtools_remote_${pid}` })).page()
@@ -31,16 +31,14 @@ async function open(mock?: string) {
 
 async function tap(page: Page, locator: Locator) {
   await expect(locator).toBeVisible()
+  await locator.scrollIntoViewIfNeeded()
   const b = (await locator.boundingBox())!
   const deviceRatio = await page.evaluate(() => devicePixelRatio)
   shell('input', 'tap', String(Math.round((b.x + b.width / 2) * deviceRatio)),
     String(Math.round((b.y + b.height / 2) * deviceRatio)))
 }
 
-try {
-  shell('cmd', 'connectivity', 'airplane-mode', 'disable')
-  shell('svc', 'wifi', 'enable')
-  expect(adb('install', '--no-streaming', '-r', apk).toString()).toContain('Success')
+async function verifyBanner() {
   const page = await open()
   await page.evaluate(() => {
     const original = crypto.getRandomValues.bind(crypto)
@@ -79,7 +77,10 @@ try {
   await expect(page.locator('#result-score')).toHaveText('1')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
   await expect(page.locator('.native-ad-space')).toBeVisible()
+  console.log('The native Google test banner loaded and remained visible on the result screen.')
+}
 
+async function verifyMockPurchase() {
   const mock = await open('success')
   await tap(mock, mock.getByRole('button', { name: 'Settings', exact: true }))
   await tap(mock, mock.getByRole('button', { name: 'Test purchase', exact: true }))
@@ -87,5 +88,17 @@ try {
   await tap(mock, mock.getByRole('button', { name: 'Close', exact: true }))
   await tap(mock, mock.getByRole('button', { name: 'PLAY', exact: true }))
   await expect(mock.locator('.native-ad-space')).toBeHidden()
-  console.log('Native test banner loaded, survived the result transition, and was removed by Mock Billing.')
+  console.log('Native Mock Billing removed the banner area after a successful test purchase.')
+}
+
+try {
+  shell('cmd', 'connectivity', 'airplane-mode', 'disable')
+  shell('svc', 'wifi', 'enable')
+  expect(adb('install', '--no-streaming', '-r', apk).toString()).toContain('Success')
+  const errors: unknown[] = []
+  for (const verify of [verifyBanner, verifyMockPurchase]) {
+    try { await verify() }
+    catch (error) { errors.push(error); console.error(error) }
+  }
+  if (errors.length) throw new AggregateError(errors, 'Native monetization smoke checks failed')
 } finally { await device.close() }
