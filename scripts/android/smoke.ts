@@ -113,6 +113,14 @@ async function open() {
   return { page, shellLaunchMs: Number(launch.match(/TotalTime:\s*(\d+)/)?.[1] ?? 0), readyMs: Math.round(performance.now() - start) }
 }
 
+async function openSettings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await expect(async () => {
+    if (!await dialog.isVisible()) await tap(page, page.getByRole('button', { name: 'Settings' }))
+    await expect(dialog).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 async function verifyRecord(page: Page) {
   await tap(page, page.getByRole('button', { name: 'Records', exact: true }))
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeVisible()
@@ -124,6 +132,7 @@ try {
   shell('wm', 'size', '1080x2340')
   shell('wm', 'density', '420')
   shell('input', 'keyevent', '82')
+  shell('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed')
   shell('cmd', 'connectivity', 'airplane-mode', 'enable')
   expect(shell('settings', 'get', 'global', 'airplane_mode_on')).toBe('1')
   expect(adb('install', '-r', apk).toString()).toContain('Success')
@@ -134,7 +143,7 @@ try {
   expect(await page.evaluate(async () => !('serviceWorker' in navigator) ||
     (await navigator.serviceWorker.getRegistrations()).length === 0)).toBe(true)
 
-  await tap(page, page.getByRole('button', { name: 'Settings' }))
+  await openSettings(page)
   await expect(page.locator('.build-info')).toContainText('DROP v0.10.0')
   await expect(page.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'true')
   shell('input', 'keyevent', '4')
@@ -233,13 +242,14 @@ try {
   expect(png).toMatch(/^cache\/drop-share\//)
   const bytes = adb('exec-out', 'run-as', pkg, 'cat', png)
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1080, 1350])
+  writeFileSync(`${output}/share-card.png`, bytes)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Share result' })).toBeHidden()
   await tap(page, page.getByRole('button', { name: 'Home', exact: true }))
   await verifyRecord(page)
   shell('input', 'keyevent', '4')
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeHidden()
-  await tap(page, page.getByRole('button', { name: 'Settings' }))
+  await openSettings(page)
   await tap(page, page.getByRole('button', { name: 'Haptics' }))
   await expect(page.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(() => shell('run-as', pkg, 'cat', 'shared_prefs/CapacitorStorage.xml')
@@ -253,7 +263,7 @@ try {
   await verifyRecord(restarted)
   shell('input', 'keyevent', '4')
   await expect(restarted.getByRole('dialog', { name: 'Records' })).toBeHidden()
-  await tap(restarted, restarted.getByRole('button', { name: 'Settings' }))
+  await openSettings(restarted)
   await expect(restarted.getByRole('button', { name: 'Haptics' })).toHaveAttribute('aria-pressed', 'false')
 
   const proof = { platform: 'Android Emulator', sdk: shell('getprop', 'ro.build.version.sdk'), shellLaunchMs, readyMs,
