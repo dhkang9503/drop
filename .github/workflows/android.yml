@@ -39,7 +39,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: drop-android-${{ github.ref }}-${{ github.event_name }}
+  group: drop-android-${{ github.ref }}-${{ github.event_name }}-${{ inputs.verify_test_banner && 'google' || 'offline' }}
   cancel-in-progress: true
 
 jobs:

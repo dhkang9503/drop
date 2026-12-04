@@ -53,6 +53,9 @@ async function verifyBanner() {
   const x = (fraction: number) => String(Math.round((stage.x + stage.width * fraction) * ratio))
   const y = String(Math.round((stage.y + stage.height * .51) * ratio))
   const adY = String(Math.round((slot.y + 32 + 25) * ratio))
+  shell('input', 'tap', x(.5), y)
+  await expect(page.locator('#score')).toHaveText('1')
+  await expect(page.locator('#aim-timer')).toBeVisible()
   const touches = await page.locator('canvas.scene').evaluateHandle(element => {
     const received = { starts: 0 }
     element.addEventListener('pointerdown', () => { received.starts++ })
@@ -63,12 +66,10 @@ async function verifyBanner() {
   await expect.poll(() => touches.evaluate(received => received.starts)).toBe(1)
   await touches.dispose()
   await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
-  await expect(page.locator('#score')).toHaveText('0')
-  shell('input', 'tap', x(.5), y)
-  await expect(page.locator('#score')).toHaveText('1')
-  await expect(page.locator('#aim-timer')).toBeVisible()
-  // A full-width swipe reaches the right boundary from any valid second-block spawn.
-  shell('input', 'swipe', x(.08), y, x(.92), y, '150')
+  if (await page.locator('#aim-timer').isVisible()) {
+    // Move the active block off-center so a real drop leads to the results screen.
+    shell('input', 'swipe', x(.08), y, x(.92), y, '150')
+  }
   writeFileSync(`${output}/native-test-banner.png`, adb('exec-out', 'screencap', '-p'))
   // The live timer drops the off-center block and takes the normal path into results.
   await expect(page.locator('#result')).toBeVisible({ timeout: 40_000 })

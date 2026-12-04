@@ -153,6 +153,17 @@ async function openSettings(page: Page) {
   }).toPass({ timeout: 15_000 })
 }
 
+async function resumeFromBackground(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Pause' })
+  await expect(dialog).toBeVisible()
+  await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus(),
+    undefined, { timeout: appTimeout })
+  await expect(async () => {
+    if (await dialog.isVisible()) await tap(page, dialog.getByRole('button', { name: 'Resume', exact: true }))
+    await expect(dialog).toBeHidden({ timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 async function verifyRecord(page: Page) {
   await tap(page, page.getByRole('button', { name: 'Records', exact: true }))
   await expect(page.getByRole('dialog', { name: 'Records' })).toBeVisible()
@@ -252,16 +263,12 @@ try {
   await captureStoreScreen(page, '02-swipe-to-move')
   shell('input', 'keyevent', '3')
   shell('am', 'start', '-W', '-n', component)
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
-  shell('input', 'keyevent', '4')
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  await resumeFromBackground(page)
   shell('input', 'keyevent', '223')
   await expect.poll(() => shell('dumpsys', 'power'), { timeout: 15_000 }).toMatch(/mWakefulness=Asleep/)
   shell('input', 'keyevent', '224')
   shell('wm', 'dismiss-keyguard')
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeVisible()
-  shell('input', 'keyevent', '4')
-  await expect(page.getByRole('dialog', { name: 'Pause' })).toBeHidden()
+  await resumeFromBackground(page)
   await expect(page.locator('#aim-instruction')).toHaveText('Swipe to move')
   const banner = page.locator('.native-ad-space')
   await expect(banner).toBeVisible()
