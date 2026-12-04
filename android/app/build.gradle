@@ -2,6 +2,10 @@ apply plugin: 'com.android.application'
 
 def releaseInfo = new groovy.json.JsonSlurper().parse(rootProject.file('../android-release.json'))
 def testKeystore = System.getenv('DROP_ANDROID_DEBUG_KEYSTORE')
+def uploadKeystore = System.getenv('DROP_ANDROID_UPLOAD_KEYSTORE')
+def uploadStorePassword = System.getenv('DROP_ANDROID_UPLOAD_STORE_PASSWORD')
+def uploadAlias = System.getenv('DROP_ANDROID_UPLOAD_KEY_ALIAS')
+def uploadKeyPassword = System.getenv('DROP_ANDROID_UPLOAD_KEY_PASSWORD')
 def releaseAdApp = providers.gradleProperty('dropAdMobAppId').orElse('').get()
 def releaseAdUnit = providers.gradleProperty('dropAdMobBannerId').orElse('').get()
 def billingPublicKey = providers.gradleProperty('dropPlayBillingPublicKey').orElse('').get()
@@ -35,6 +39,14 @@ android {
                 keyPassword System.getenv('DROP_ANDROID_DEBUG_KEY_PASSWORD')
             }
         }
+        if (uploadKeystore) {
+            playUpload {
+                storeFile file(uploadKeystore)
+                storePassword uploadStorePassword
+                keyAlias uploadAlias
+                keyPassword uploadKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
@@ -45,6 +57,7 @@ android {
             buildConfigField 'String', 'PLAY_BILLING_KEY', '""'
         }
         release {
+            if (uploadKeystore) signingConfig signingConfigs.playUpload
             manifestPlaceholders.dropAdMobAppId = releaseAdApp
             buildConfigField 'String', 'BANNER_UNIT', groovy.json.JsonOutput.toJson(releaseAdUnit)
             buildConfigField 'String', 'PLAY_BILLING_KEY', groovy.json.JsonOutput.toJson(billingPublicKey)
@@ -56,6 +69,12 @@ android {
 
 tasks.configureEach {
     if (name == 'preReleaseBuild') doFirst {
+        if (!uploadKeystore || !uploadStorePassword || !uploadAlias || !uploadKeyPassword || !file(uploadKeystore).isFile()) {
+            throw new GradleException('Configure the Play upload keystore, store password, key alias and key password for release.')
+        }
+        if (testKeystore && file(testKeystore).canonicalFile == file(uploadKeystore).canonicalFile) {
+            throw new GradleException('Use separate test and Play upload keystores.')
+        }
         if (!(releaseAdApp ==~ /ca-app-pub-[0-9]{16}~[0-9]{10}/) ||
             !(releaseAdUnit ==~ /ca-app-pub-[0-9]{16}\/[0-9]{10}/) ||
             releaseAdApp.contains('3940256099942544') || releaseAdUnit.contains('3940256099942544') ||

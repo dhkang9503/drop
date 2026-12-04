@@ -5,7 +5,7 @@ import { APP_VERSION, BUILD_ID } from '../build'
 import { clamp } from '../engine/rules'
 import { sceneryFor } from '../render/scenery'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
-import { SHARE_URL } from '../share-link'
+import { PRIVACY_URL, SHARE_URL } from '../share-link'
 import type { Preferences } from '../storage/preferences'
 import type { MonetizationState } from '../platform/monetization'
 
@@ -132,7 +132,7 @@ export class View {
                   <p id="purchase-status" role="status"></p>
                   <div class="settings-privacy">
                     ${button('adPrivacy', 'utility', 'Privacy options', 'ad-privacy')}
-                    <a href="${SHARE_URL}privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+                    <a href="${PRIVACY_URL}" target="_blank" rel="noopener noreferrer">Privacy policy</a>
                   </div>
                 </section>
               </div>

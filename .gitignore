@@ -7,3 +7,7 @@ test-results/
 .wrangler/
 *.tsbuildinfo
 dist-android/
+*.jks
+*.keystore
+*.p12
+*.pfx

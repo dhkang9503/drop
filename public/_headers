@@ -6,3 +6,13 @@
   Cache-Control: no-store
 /index.html
   Cache-Control: no-store
+/privacy.html
+  Cache-Control: no-cache
+/support.html
+  Cache-Control: no-cache
+/app.html
+  Cache-Control: no-cache
+/store.css
+  Cache-Control: no-cache
+/app-ads.txt
+  Cache-Control: no-cache

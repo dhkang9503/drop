@@ -52,3 +52,5 @@ npm run sim:endless
 GitHub Actions는 회귀 테스트, 홍보 영상, Cloudflare 배포용 워크플로를 제공합니다. Cloudflare Workers Static Assets 설정 파일은 `wrangler.jsonc`입니다. 로컬 배포 설정은 `npm run build && npx wrangler deploy --dry-run`으로 검증할 수 있습니다.
 
 공개 사이트는 Cloudflare Workers Builds의 `main` 연동으로 배포됩니다. 별도의 GitHub Actions 배포를 사용할 때는 운영 환경의 `CLOUDFLARE_API_TOKEN` 및 `CLOUDFLARE_ACCOUNT_ID` 시크릿과 저장소 변수 `DROP_AUTODEPLOY=true`를 구성합니다.
+
+Android QA APK, Play 업로드 AAB, 스토어 등록 자료와 필요한 서명·계정 설정은 [출시 체크리스트](docs/RELEASE-CHECKLIST.md)를 참고하세요.
