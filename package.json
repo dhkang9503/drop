@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,7 +21,8 @@
     "capture:mobile": "tsx scripts/capture-mobile.ts",
     "stress": "node --expose-gc --import tsx scripts/stress.ts",
     "sim:v2": "tsx scripts/sim-v2.ts",
-    "sim:v7": "tsx scripts/sim-endless.ts"
+    "sim:endless": "tsx scripts/sim-endless.ts",
+    "sim:v7": "tsx scripts/sim-endless.ts --v7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

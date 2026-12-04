@@ -24,7 +24,7 @@ end.hidden = true
 end.innerHTML = '<div class="promo-mark"><i></i><i></i><i></i></div><b>DROP</b><span>Web prototype</span>'
 view.stage.append(end)
 let playback: Playback
-const settings = { sound: false, vibration: false, music: false, tutorial: false }
+const settings = { sound: false, vibration: false, music: false, tutorial: false, windTutorial: false }
 
 const capture: Capture = {
   start(replay, title) {

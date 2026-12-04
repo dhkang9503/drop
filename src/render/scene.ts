@@ -1,11 +1,12 @@
 import { FAILURE_RESOLVE_MS, Game, RESULT_CAMERA_MS, type Landing } from '../engine/game'
 import { randomAt } from '../engine/random'
-import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, fallDistance, overlapWidth, topOf } from '../engine/rules'
+import { type Block, HEIGHT, WIDTH, clamp, comboMilestone, distanceFor, fallDistance, overlapWidth, topOf } from '../engine/rules'
 import { paintAurora, paintBackground, skyColors } from './background'
 import { windPalette, windSignal } from './wind'
 import { material, smooth } from './palette'
 
 const BASELINE = 500
+export const aimingCenterY = (block: Block) => BASELINE - distanceFor(block.n) - block.height / 2
 export const RESULT_FLOOR = 414
 export const RESULT_TOP = 119
 const CENTER = WIDTH / 2
@@ -22,6 +23,7 @@ for (const x of [179, 167, 157, 168, 159, 174, 167, 153, 162]) {
 
 export class Scene {
   readonly ctx: CanvasRenderingContext2D
+  private readonly viewport: HTMLElement | null
   scale = 1
   private ratio = 1
   private readonly skies = new Map<number, HTMLCanvasElement>()
@@ -33,6 +35,7 @@ export class Scene {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
+    this.viewport = canvas.closest('.viewport')
   }
 
   resize(scale: number, deviceRatio = window.devicePixelRatio) {
@@ -45,22 +48,22 @@ export class Scene {
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   }
 
-  draw(game: Game, home = false, demonstrationWorld?: number) {
+  draw(game: Game, home = false, windTutorial = false) {
     this.lastTime = game.time
     const phase = game.scenePhase
     const resolving = phase === 'RESOLVING' && game.landing?.grade !== 'FAIL'
     const progress = resolving && !this.reduceMotion ? smooth(game.phaseTime / game.cameraMs) : 1
-    const world = home ? 0 : demonstrationWorld ?? game.zone
+    const world = home ? 0 : game.zone
     const land = game.landing
     const change = game.worldChange
-    const transition = !home && demonstrationWorld === undefined && !this.reduceMotion && change && phase !== 'RESULT'
+    const transition = !home && !this.reduceMotion && change && phase !== 'RESULT'
       && (game.isEndless || game.isJourney) && world === change.from + 1
     const previousWorld = transition ? change.from : !game.isJourney && land?.zoneUp && resolving ? world - 1 : world
     const blend = transition ? smooth((game.time - change.at) / WORLD_BLEND_MS) : progress
     this.drawBackground(previousWorld, world, blend)
-    const viewport = this.canvas.parentElement?.parentElement
+    const viewport = this.viewport
     const edge = `${previousWorld}/${world}/${blend.toFixed(2)}/${home || phase === 'RESULT'}`
-    if (viewport?.classList.contains('viewport') && viewport.dataset.edge !== edge) {
+    if (viewport && viewport.dataset.edge !== edge) {
       viewport.dataset.edge = edge
       const color = (index: 0 | 2) => blend >= 1 || previousWorld === world ? skyColors[world][index]
         : `color-mix(in srgb, ${skyColors[world][index]} ${(blend * 100).toFixed(0)}%, ${skyColors[previousWorld][index]})`
@@ -89,7 +92,7 @@ export class Scene {
       this.cameraHeight = 0
     }
     const impact = land && land.grade !== 'FAIL' && phase !== 'RESULT' ? game.time - land.at : Infinity
-    if (game.active && phase === 'AIMING') this.windParticles(game.active, world)
+    if (game.active && phase === 'AIMING') this.windParticles(game.active, world, windTutorial)
     if (impact < 95 && !this.reduceMotion) {
       this.baseline += Math.sin(impact / 12) * (1 - impact / 95) * (land?.grade === 'PERFECT' ? 2.4 : 1.5)
     }
@@ -130,7 +133,7 @@ export class Scene {
     if (to === 3) paintAurora(c, time, from === to ? 1 : blend)
   }
 
-  private windParticles(block: Block, world: number) {
+  private windParticles(block: Block, world: number, emphasized: boolean) {
     const c = this.ctx
     const signal = windSignal(block.flight)
     if (!signal) return
@@ -158,11 +161,11 @@ export class Scene {
     }
     c.strokeStyle = edge
     c.globalAlpha = .68
-    c.lineWidth = 4.2
+    c.lineWidth = emphasized ? 5 : 4.2
     c.stroke()
     c.strokeStyle = face
-    c.globalAlpha = alpha
-    c.lineWidth = 2.15
+    c.globalAlpha = emphasized ? 1 : alpha
+    c.lineWidth = emphasized ? 2.9 : 2.15
     c.stroke()
     const span = block.width + 96
     const travel = this.reduceMotion ? 0 : this.lastTime / 1000 * speed / span * direction
@@ -182,8 +185,8 @@ export class Scene {
       c.lineWidth = 4.0
       c.stroke()
       c.strokeStyle = face
-      c.globalAlpha = fade * alpha * (.58 + .09 * strength)
-      c.lineWidth = 1.36
+      c.globalAlpha = fade * alpha * (emphasized ? 1 : .58 + .09 * strength)
+      c.lineWidth = emphasized ? 1.8 : 1.36
       c.stroke()
     }
     c.restore()
@@ -384,5 +387,5 @@ export function responsiveScene(scene: Scene, stage: HTMLElement) {
   const observer = new ResizeObserver(resize)
   observer.observe(stage.parentElement!)
   resize()
-  return observer
+  return resize
 }

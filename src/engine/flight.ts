@@ -1,5 +1,5 @@
 import { randomAt } from './random'
-import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, ENDLESS_VERSION, endlessZone, fallMs, GRAVITY,
+import { type Block, type Flight, type Size, type Weight, type Rules, clamp, distanceFor, ENDLESS_VERSION, endlessZone, fallMs, GRAVITY, isEndlessVersion,
   landingWindow, overlapFor, WIDTH, widthFor, ZONES, zoneFor } from './rules'
 
 type WindProfile = readonly [low: number, high: number, chance: number]
@@ -14,7 +14,8 @@ const SIZES = { normal: 1, narrow: .8, wide: 1.12 }
 const MAX_FLIGHT_SECONDS = .7
 
 export function blockPlan(seed: number, n: number, under: Block | undefined, rules: Readonly<Rules>, weightOverride?: Weight) {
-  const endless = rules.version === ENDLESS_VERSION
+  const endless = isEndlessVersion(rules.version)
+  const simple = rules.version === ENDLESS_VERSION
   const zone = endless ? endlessZone(n - 1) : zoneFor(n)
   const step = n - (endless ? zone * 8 + 1 : ZONES[zone].start)
   const minimum = overlapFor(n, rules)
@@ -23,11 +24,11 @@ export function blockPlan(seed: number, n: number, under: Block | undefined, rul
     : sizeRoll < .65 ? 'normal' : sizeRoll < .85 ? 'narrow' : 'wide'
   const width = sizedWidth(widthFor(n, rules) * SIZES[size], under, minimum)
   const roll = randomAt(seed, n * 8 + 2)
-  const weight: Weight = weightOverride ?? (zone < 3 || step === 0 ? 'normal'
+  const weight: Weight = simple ? 'normal' : weightOverride ?? (zone < 3 || step === 0 ? 'normal'
     : roll < .7 ? 'normal' : roll < .85 ? 'heavy' : 'light')
   const flight = planFlight(seed, n, under, width, minimum, zone, step, weight,
     endless ? zone === 2 && step === 1 : n === ZONES[2].start,
-    endless ? step === 0 ? CALM : WORLD_WIND[zone] : WIND[zone])
+    endless ? step === 0 ? CALM : WORLD_WIND[zone] : WIND[zone], simple)
   return { width, size, flight }
 }
 
@@ -37,10 +38,10 @@ export function sizedWidth(scaled: number, under: Block | undefined, minimum: nu
 }
 
 export function planFlight(seed: number, n: number, under: Block | undefined, width: number, minimum: number,
-  zone: number, step: number, weight: Weight, showWind: boolean, profile: WindProfile = WIND[zone]): Flight {
-  const inertial = zone >= 4
+  zone: number, step: number, weight: Weight, showWind: boolean, profile: WindProfile = WIND[zone], simple = false): Flight {
+  const inertial = !simple && zone >= 4
   const distance = distanceFor(n)
-  const gravity = Math.max(GRAVITIES[weight] * (inertial ? .7 : 1), 2 * distance / MAX_FLIGHT_SECONDS ** 2)
+  const gravity = simple ? GRAVITY : Math.max(GRAVITIES[weight] * (inertial ? .7 : 1), 2 * distance / MAX_FLIGHT_SECONDS ** 2)
   const [low, high, chance] = profile
   let wind = 0
   if (showWind || randomAt(seed, n * 8 + 3) < chance) {

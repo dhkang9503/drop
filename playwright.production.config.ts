@@ -18,7 +18,7 @@ export default defineConfig({
     ...devices['Pixel 7'],
     launchOptions: localBrowser ? { executablePath: localBrowser } : {},
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: 'off',
     trace: 'retain-on-failure',
   },
   projects: [

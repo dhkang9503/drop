@@ -6,7 +6,7 @@ import { PERFECT_BONUS, warningBand } from '../engine/pressure'
 import type { Preferences } from '../storage/preferences'
 
 export type Action = 'play' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' |
-  'share' | 'records' | 'guide' | 'music' | 'motion'
+  'share' | 'records' | 'tutorial' | 'music' | 'motion'
 export type Volume = 'musicVolume' | 'effectsVolume'
 
 const button = (action: Action, style: string, label: string, id = '') =>
@@ -21,10 +21,11 @@ const slider = (kind: Volume, label: string) => `<label class="volume-row">
 </label>`
 
 export class View {
+  readonly viewport: HTMLElement
   readonly stage: HTMLElement
   readonly canvas: HTMLCanvasElement
+  readonly hud: HTMLElement
   private readonly home: HTMLElement
-  private readonly hud: HTMLElement
   private readonly result: HTMLElement
   private readonly paused: HTMLElement
   private readonly settings: HTMLElement
@@ -46,6 +47,7 @@ export class View {
   constructor(private readonly root: HTMLElement, handle: (action: Action) => void, setVolume?: (kind: Volume, value: number) => void) {
     root.innerHTML = `
       <div class="viewport">
+       <div class="play-area">
         <div class="stage">
           <canvas class="scene" aria-label="DROP 게임 영역"></canvas>
           <section class="overlay home" id="home">
@@ -53,9 +55,7 @@ export class View {
             <div class="wordmark"><h1>DROP</h1><p>One Tap. One Block.</p></div>
             <div class="home-actions">
               ${button('play', 'primary play', 'PLAY', 'play')}
-              <nav class="home-links" aria-label="기록과 가이드">
-                ${button('records', 'utility', '기록')}${button('guide', 'utility', '가이드')}
-              </nav>
+              ${button('records', 'utility home-records', '기록')}
             </div>
           </section>
           <section class="overlay hud" id="hud" aria-label="플레이" hidden>
@@ -104,13 +104,15 @@ export class View {
               ${toggleRow('sound', '효과음')}
               ${slider('effectsVolume', '효과음 음량')}
               <div class="settings-toggles">${toggleRow('motion', '모션 감소')}${toggleRow('vibration', '진동')}</div>
-              ${button('guide', 'secondary', '인터랙티브 가이드')}
+              ${toggleRow('tutorial', '다음 플레이에서 조작 안내')}
               ${button('close', 'utility', '닫기')}
               <footer class="build-info" aria-label="앱 버전과 빌드"><span>DROP v${APP_VERSION}</span><code>${BUILD_ID}</code></footer>
             </div>
           </section>
         </div>
+       </div>
       </div>`
+    this.viewport = root.querySelector('.viewport')!
     this.stage = root.querySelector('.stage')!
     this.canvas = root.querySelector('.scene')!
     this.home = this.get('home')
@@ -192,7 +194,7 @@ export class View {
 
   update(game: Game, best: number, preferences: Preferences, reducedMotion: boolean, modalOpen = false) {
     const signature = [game.phase, game.score, game.session.seed, best, modalOpen, this.open, reducedMotion,
-      preferences.sound, preferences.music, preferences.vibration, preferences.musicVolume, preferences.effectsVolume].join(',')
+      preferences.sound, preferences.music, preferences.vibration, preferences.tutorial, preferences.musicVolume, preferences.effectsVolume].join(',')
     if (this.signature !== signature) {
       this.signature = signature
       this.home.hidden = game.phase !== 'HOME'
@@ -219,7 +221,7 @@ export class View {
         if (!modalOpen) dialog?.querySelector('button')?.focus({ preventScroll: true })
       }
       if (this.open) {
-        for (const [id, value] of [['music', preferences.music], ['sound', preferences.sound],
+        for (const [id, value] of [['music', preferences.music], ['sound', preferences.sound], ['tutorial', preferences.tutorial],
           ['vibration', preferences.vibration], ['motion', reducedMotion]] as const) this.toggle(id, value)
         for (const [id, volume] of [['musicVolume', preferences.musicVolume ?? DEFAULT_MUSIC_VOLUME],
           ['effectsVolume', preferences.effectsVolume ?? DEFAULT_EFFECTS_VOLUME]] as const) {

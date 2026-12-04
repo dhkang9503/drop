@@ -16,8 +16,61 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
     }).map(element => element.getAttribute('aria-label') ?? element.textContent?.trim())
   })
   expect(clipped).toEqual([])
-  await page.screenshot({ path: info.outputPath(`${name}.png`), scale: 'css' })
+  if (info.project.name === 'pixel-chromium' && (name === 'banner-game' || name === 'banner-result')) {
+    await page.screenshot({ path: info.outputPath(`${name}.png`), scale: 'css' })
+  }
 }
+
+test('reserves a 320×50 banner and keeps captured gestures on the game', async ({ page }, info) => {
+  await seedPlay(page)
+  await page.goto('/')
+  const banner = page.locator('.test-banner')
+  const stage = page.locator('.stage')
+  const small = info.project.name === 'se-webkit'
+  await expect(banner).toBeHidden()
+  await page.getByRole('button', { name: '설정' }).tap()
+  await expect(banner).toBeHidden()
+  await page.getByRole('button', { name: '닫기', exact: true }).tap()
+  await page.getByRole('button', { name: 'PLAY', exact: true }).tap()
+  const touch = await TouchGame.attach(page)
+  if (small) await expect(banner).toBeHidden()
+  else {
+    await expect(banner).toBeVisible()
+    const box = (await banner.boundingBox())!
+    const game = (await stage.boundingBox())!
+    expect([box.width, box.height]).toEqual([320, 50])
+    expect(box.y - game.y - game.height).toBeGreaterThanOrEqual(11.99)
+    await screenshot(page, info, 'banner-game')
+    const point = { x: box.x + 95, y: box.y + 9 }
+    await page.touchscreen.tap(point.x, point.y)
+    await touch.event('touchStart', [point])
+    await touch.event('touchMove', [{ x: point.x + 80, y: point.y }])
+    await touch.event('touchEnd')
+    expect(await touch.aimX(1)).toBeCloseTo(180, 0)
+    const origin = { x: game.x + game.width * .2, y: game.y + game.height - 10 }
+    const end = { x: origin.x + 140, y: box.y + 6 }
+    await touch.event('touchStart', [origin])
+    await touch.event('touchMove', [{ x: origin.x + 35, y: origin.y }])
+    await touch.event('touchMove', [end])
+    await touch.event('touchEnd')
+    await expect.poll(() => touch.aimX(1)).toBeGreaterThan(250)
+    await touch.score(0)
+    expect(page.url()).toBe(new URL('/', String(info.project.use.baseURL)).href)
+  }
+  await touch.place(1, 180)
+  await touch.aim(2, 285)
+  await touch.tap()
+  await expect(page.locator('#result-score')).toHaveText('1')
+  if (small) await expect(banner).toBeHidden()
+  else {
+    await expect(banner).toBeVisible()
+    await screenshot(page, info, 'banner-result')
+  }
+  await page.getByRole('button', { name: '홈으로' }).tap()
+  await expect(banner).toBeHidden()
+  await page.getByRole('button', { name: '기록', exact: true }).tap()
+  await expect(banner).toBeHidden()
+})
 
 test('records a full play across midnight and opens the calendar from home', async ({ page }, info) => {
   test.setTimeout(50_000)
@@ -26,7 +79,7 @@ test('records a full play across midnight and opens the calendar from home', asy
   await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: undefined }))
   await page.goto('/')
   const home = page.locator('#home')
-  await expect(home.getByRole('button')).toHaveCount(4)
+  await expect(home.getByRole('button')).toHaveCount(3)
   await expect(home).not.toContainText(/BEST|JOURNEY|CLASSIC|DAILY|이어서/)
   await screenshot(page, info, 'home')
   const play = () => page.getByRole('button', { name: 'PLAY', exact: true }).tap()
@@ -40,7 +93,7 @@ test('records a full play across midnight and opens the calendar from home', asy
   const touch = await TouchGame.attach(page)
   await touch.score(0)
   await touch.place(1, 180)
-  expect(await page.evaluate(() => localStorage.getItem('drop.records.v5'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('drop.records.v6'))).toBeNull()
   await quit()
 
   await play()
@@ -138,7 +191,7 @@ test('pause protects a live timer and a timeout drops exactly once', async ({ pa
   await page.waitForFunction(() => document.querySelector('#aim-timer')?.getAttribute('data-band') === 'spent', undefined, { timeout: 9000 })
   await expect(page.locator('#result')).toBeVisible()
   await expect(page.locator('#result-score')).toHaveText('1')
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('drop.replay.v5.recent')!).drops.map((drop: { timing: { automatic: boolean } }) => drop.timing.automatic))).toEqual([false, true])
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('drop.replay.v6.recent')!).drops.map((drop: { timing: { automatic: boolean } }) => drop.timing.automatic))).toEqual([false, true])
 })
 
 test('crosses all six worlds with no gates and continues beyond Galaxy', async ({ page }, info) => {
@@ -152,9 +205,20 @@ test('crosses all six worlds with no gates and continues beyond Galaxy', async (
   const touch = await TouchGame.attach(page)
   const model = new Game(ENDLESS_RULES)
   model.start({ seed: 107, mode: 'normal', pressure: 'standard' })
+  let gusts = 0
   for (let n = 1; n <= 44; n++) {
     const aim = compensatedAim(model)
     await touch.aim(n, aim, model.active?.flight?.weight)
+    if (model.active?.flight?.wind) {
+      const hint = page.locator('#aim-instruction')
+      if (++gusts === 1) {
+        await expect(hint).toHaveText('낙하 중 바람 방향으로 밀려요')
+        const timer = await page.locator('#aim-timer').evaluate(node => ({
+          max: Number(node.getAttribute('aria-valuemax')), now: Number(node.getAttribute('aria-valuenow')),
+        }))
+        expect(timer.max - timer.now).toBeLessThan(1400)
+      } else await expect(hint).toBeHidden()
+    }
     if ((n - 1) % 8 === 0) {
       await expect(page.locator('#hud-zone')).toHaveText(WORLD_LABELS[model.zone])
       await screenshot(page, info, `world-${model.zone}`)
@@ -181,6 +245,7 @@ test('crosses all six worlds with no gates and continues beyond Galaxy', async (
   await touch.tap()
   await expect(page.locator('#result')).toBeVisible()
   await expect(page.locator('#result-score')).toHaveText('44')
+  expect(gusts).toBeGreaterThan(5)
   await screenshot(page, info, 'galaxy-result')
   expect(errors).toEqual([])
 })

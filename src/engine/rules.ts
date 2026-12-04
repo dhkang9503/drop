@@ -2,11 +2,15 @@ export const WIDTH = 360
 export const HEIGHT = 640
 export const GRAVITY = 3000
 export const RULE_VERSION = 2
-export const ENDLESS_VERSION = 5
+export const FIRST_ENDLESS_VERSION = 5
+export const ENDLESS_VERSION = 6
 const EPSILON = 1e-9
 
 export type Grade = 'PERFECT' | 'GREAT' | 'OK' | 'FAIL'
-export type RuleVersion = 1 | 2 | 3 | 4 | 5
+export type EndlessVersion = typeof FIRST_ENDLESS_VERSION | typeof ENDLESS_VERSION
+export type RuleVersion = 1 | 2 | 3 | 4 | EndlessVersion
+export const isEndlessVersion = (version: unknown): version is EndlessVersion =>
+  version === FIRST_ENDLESS_VERSION || version === ENDLESS_VERSION
 export type Size = 'normal' | 'narrow' | 'wide'
 export type Weight = 'normal' | 'heavy' | 'light'
 export type Flight = { gravity: number; duration: number; wind: number; inertial: boolean; weight: Weight }
@@ -14,6 +18,7 @@ export type Block = { n: number; x: number; bottom: number; width: number; heigh
 export type Rules = { overlap: number; decay: number; version?: RuleVersion }
 export const DEFAULT_RULES: Readonly<Rules> = Object.freeze({ overlap: .6, decay: .975, version: RULE_VERSION })
 export const V1_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, version: 1 })
+export const FIRST_ENDLESS_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, version: FIRST_ENDLESS_VERSION })
 export const ENDLESS_RULES: Readonly<Rules> = Object.freeze({ ...DEFAULT_RULES, version: ENDLESS_VERSION })
 
 export const WORLD_LABELS = ['GROUND', 'CITY', 'CLOUDS', 'AURORA', 'SPACE', 'GALAXY'] as const
