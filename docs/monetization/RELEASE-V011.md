@@ -23,7 +23,7 @@ UMP가 광고 요청 가능 상태를 제공하며, 필요한 초기 동의 양�
 ## PM이 설정할 항목
 
 1. **AdMob**에 정식 앱의 Android App ID와 320×50 배너 단위를 등록한다. 자동 갱신과 필요한 지역의 UMP 메시지를 구성한다. 정식 APK의 Gradle 설정에 `dropAdMobAppId`와 `dropAdMobBannerId`를 넣는다. 출시 빌드의 검사에서 Google 데모 ID를 거부한다.
-2. **Play Console**에 정식 패키지 `com.dhkang9503.drop`을 사용하고, `remove_ads`라는 비소모성 일회성 상품 **Remove Ads**를 활성화한다. 한국 목표가는 ₩3,300이며 실제 가격은 Console에서 지정한다. Play의 RSA 공개 키를 Gradle의 `dropPlayBillingPublicKey`에 설정한다. 내부 테스트 트랙과 라이선스 테스터를 준비하고 동일한 Play 계정으로 설치한다. `.debug` 패키지는 모의 결제를 사용하므로 정식 상품과 연결되지 않는다.
+2. **Play Console**에 정식 패키지 `com.draftlabs.drop`을 사용하고, `remove_ads`라는 비소모성 일회성 상품 **Remove Ads**를 활성화한다. 한국 목표가는 ₩3,300이며 실제 가격은 Console에서 지정한다. Play의 RSA 공개 키를 Gradle의 `dropPlayBillingPublicKey`에 설정한다. 내부 테스트 트랙과 라이선스 테스터를 준비하고 동일한 Play 계정으로 설치한다. `.debug` 패키지는 모의 결제를 사용하므로 정식 상품과 연결되지 않는다.
 3. **App content**에서 광고 포함 여부, 대상 연령, 콘텐츠 등급, Data safety를 직접 결정해 제출한다. 아동 또는 혼합 연령을 선택하면 Families 요구사항과 SDK 광고 정책을 별도로 적용한 뒤 출시한다. [Play 앱 콘텐츠 설정](https://support.google.com/googleplay/android-developer/answer/9859455)
 4. **웹**에 승인된 `/privacy.html`을 제공한다. AdMob이 안내한 판매자 레코드로 `public/app-ads.txt`를 만들어 도메인 루트에 배포하고 Play 스토어 개발자 웹사이트를 그 도메인으로 등록한다. 이 저장소의 예제는 입력 형식 확인용이다. [AdMob app-ads.txt 설정](https://support.google.com/admob/answer/9363762)
 5. **고정 테스트 서명**은 [Android v0.10.1 서명 가이드](../ANDROID-POLISH-V0101.md)에 따라 등록한다. 동일 `.debug` 패키지와 인증서에서 versionCode `1100`으로 올린다. 기존 키를 확보하지 못해 인증서가 다르면 처음 한 번 재설치가 필요할 수 있다.
@@ -31,6 +31,6 @@ UMP가 광고 요청 가능 상태를 제공하며, 필요한 초기 동의 양�
 ## 테스트 방법
 
 - `npm run test:monetization`은 Android 모드의 모바일 Chromium에서 배너 공간, Mock Billing, 광고 해제 후 좌표, 복원·환불 및 오프라인 권한을 검증한다. 개발 브라우저에서만 `?mockBilling=success` 등의 시나리오를 선택할 수 있다.
-- Android Debug의 네이티브 Mock은 앱을 종료한 기기에서 `adb shell am start -n com.dhkang9503.drop.debug/com.dhkang9503.drop.MainActivity --es drop_mock_billing success`로 선택한다. `success`, `failed`, `cancelled`, `pending`, `restore`, `refund`, `offline`을 사용할 수 있다. 영구 보유 상태는 같은 Debug 설치의 모의 결제 전용 저장소에 유지한다.
+- Android Debug의 네이티브 Mock은 앱을 종료한 기기에서 `adb shell am start -n com.draftlabs.drop.debug/com.draftlabs.drop.MainActivity --es drop_mock_billing success`로 선택한다. `success`, `failed`, `cancelled`, `pending`, `restore`, `refund`, `offline`을 사용할 수 있다. 영구 보유 상태는 같은 Debug 설치의 모의 결제 전용 저장소에 유지한다.
 - `DROP Android`의 고정 서명 기본 정책은 기존과 같다. 고정 설정이 아직 없으면 명시적 수동 입력 `allow_temporary_signing`으로 신규 설치 전용 Artifact를 만들 수 있다. CI 런 간 업데이트 증명에는 고정 인증서와 `previous_run_id`가 필요하다.
 - 정식 Play 결제, 환불, UMP 지역별 메시지, 실제 네트워크 로그와 실제 배너의 터치 검증은 기기·계정 테스트를 통해 확인한다.

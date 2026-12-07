@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
-PACKAGE = "com.dhkang9503.drop"
+PACKAGE = "com.draftlabs.drop"
 PERMISSIONS = {
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.INTERNET",
@@ -52,6 +52,11 @@ def verify_manifest(jar, bundle, release):
     app = manifest.find("application")
     require(app is not None and app.get(ANDROID + "debuggable", "false") == "false", "Debuggable application")
     require(app.get(ANDROID + "testOnly", "false") == "false", "Test-only application")
+    require(any(activity.get(ANDROID + "name") == f"{PACKAGE}.MainActivity" for activity in app.findall("activity")),
+            "Unexpected Android activity")
+    providers = {entry.get(ANDROID + "name"): entry.get(ANDROID + "authorities") for entry in app.findall("provider")}
+    require(providers.get("androidx.core.content.FileProvider") == f"{PACKAGE}.fileprovider",
+            "Unexpected Android FileProvider authority")
     meta = {entry.get(ANDROID + "name"): entry.get(ANDROID + "value") for entry in app.findall("meta-data")}
     require(meta.get("com.google.android.gms.ads.APPLICATION_ID") == os.environ["DROP_ADMOB_APP_ID"],
             "Unexpected AdMob application ID")
@@ -64,6 +69,8 @@ def verify_manifest(jar, bundle, release):
 def verify_code(archive):
     names = archive.namelist()
     web = "base/assets/public/"
+    capacitor = json.loads(archive.read("base/assets/capacitor.config.json"))
+    require(capacitor.get("appId") == PACKAGE, "Unexpected Capacitor application ID")
     require(web + "sw.js" not in names, "Web service worker packaged in Android")
     require(b'lang="en"' in archive.read(web + "index.html"), "Android assets must use English")
     scripts = [name for name in names if name.startswith(web) and name.endswith(".js")]
@@ -74,6 +81,8 @@ def verify_code(archive):
     dex = [name for name in names if re.fullmatch(r"base/dex/classes\d*\.dex", name)]
     require(dex, "Missing Android bytecode")
     bytecode = b"".join(archive.read(name) for name in dex)
+    require(f"L{PACKAGE.replace('.', '/')}/DropBilling;".encode() in bytecode,
+            "Missing Play Billing bridge for the release package")
     require(b"drop_mock_billing" not in bytecode, "Native Mock Billing switch in the Play bundle")
     require(os.environ["DROP_ADMOB_BANNER_ID"].encode() in bytecode, "Release banner ID missing from Android code")
     require(os.environ["DROP_PLAY_BILLING_PUBLIC_KEY"].encode() in bytecode, "Play public verification key missing")
@@ -109,6 +118,9 @@ if __name__ == "__main__":
         verify_code(archive)
         native = verify_native_libraries(jar, bundle, archive)
     print(f"{PACKAGE} {release['version']} ({release['versionCode']}) minimum API 24, target API 36")
+    print("Android activity, FileProvider and Capacitor application ID verified")
+    print("Configured AdMob app and banner IDs verified")
+    print("Configured Play Billing public key verified in Android bytecode")
     print(native)
     print("Permissions")
     print("\n".join(permissions))

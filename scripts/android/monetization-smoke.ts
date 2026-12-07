@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 const [apk, output = 'work/android-monetization'] = process.argv.slice(2)
 if (!apk) throw new Error('Usage: tsx scripts/android/monetization-smoke.ts <debug.apk> [output-directory]')
 mkdirSync(output, { recursive: true })
-const pkg = 'com.dhkang9503.drop.debug'
+const pkg = 'com.draftlabs.drop.debug'
 const adb = (...args: string[]) => execFileSync('adb', args, { timeout: args[0] === 'install' ? 150_000 : 60_000 })
 const shell = (...args: string[]) => adb('shell', ...args).toString().trim()
 const timeout = 60_000
@@ -23,7 +23,7 @@ async function waitForHome(page: Page) {
 
 async function open(mock?: string) {
   shell('am', 'force-stop', pkg)
-  const launch = shell('am', 'start', '-W', '-n', `${pkg}/com.dhkang9503.drop.MainActivity`,
+  const launch = shell('am', 'start', '-W', '-n', `${pkg}/com.draftlabs.drop.MainActivity`,
     ...(mock ? ['--es', 'drop_mock_billing', mock] : []))
   expect(launch).toMatch(/Status:\s*ok/i)
   let pid = ''

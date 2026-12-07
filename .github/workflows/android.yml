@@ -120,7 +120,8 @@ jobs:
           printf '%s\n' "$SIGNING" > work/android-apk/signing-profile.txt
           "$tools/aapt" dump badging "$apk" > work/android-apk/package.txt
           "$tools/aapt" dump permissions "$apk" >> work/android-apk/package.txt
-          grep -F "package: name='com.dhkang9503.drop.debug'" work/android-apk/package.txt
+          grep -F "package: name='com.draftlabs.drop.debug'" work/android-apk/package.txt
+          grep -F "launchable-activity: name='com.draftlabs.drop.MainActivity'" work/android-apk/package.txt
           grep -F "versionName='$version'" work/android-apk/package.txt
           grep -F "versionCode='$code'" work/android-apk/package.txt
           grep -F "sdkVersion:'24'" work/android-apk/package.txt
@@ -249,7 +250,7 @@ jobs:
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         run: |
           timeout 20 adb -s emulator-5554 logcat -b events -d -s am_anr am_crash > work/android-smoke/app-process-events.txt
-          if grep -E 'am_(anr|crash):.*com\.dhkang9503\.drop\.debug([,:]|\])' work/android-smoke/app-process-events.txt; then
+          if grep -E 'am_(anr|crash):.*com\.draftlabs\.drop\.debug([,:]|\])' work/android-smoke/app-process-events.txt; then
             echo 'DROP crashed or stopped responding during the emulator tests.'
             exit 1
           fi

@@ -1,4 +1,4 @@
-package com.dhkang9503.drop;
+package com.draftlabs.drop;
 
 import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.JSObject;

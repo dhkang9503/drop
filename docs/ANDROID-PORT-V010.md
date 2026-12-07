@@ -1,5 +1,7 @@
 # DROP v0.10.0 Android
 
+이 문서는 v0.10.0 당시의 패키지와 빌드를 기록한다. 현재 Android 패키지와 출시 절차는 [출시 체크리스트](RELEASE-CHECKLIST.md)를 따른다.
+
 ## 실행 구조
 
 웹의 v0.9.1 엔진과 Canvas, 입력, 난이도, 합성 음악, 공유 카드를 Android에서 재사용한다. Vite의 Android 모드는 영어 문자열과 Capacitor 어댑터를 선택하고 `dist-android/`를 앱에 복사한다. 앱은 내장 리소스를 Capacitor의 로컬 오리진에서 읽는다. Android 패키지에는 웹 서비스 워커와 인터넷 접근 권한이 없다. 기존 웹 모드는 한국어 UI, 웹 저장, 브라우저 공유와 Cloudflare 서비스 워커를 계속 사용한다.
