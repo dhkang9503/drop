@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
-  appId: 'com.dhkang9503.drop',
+  appId: 'com.draftlabs.drop',
   appName: 'DROP',
   webDir: 'dist-android',
   backgroundColor: '#17192d',

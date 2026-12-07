@@ -18,8 +18,8 @@ mkdirSync(output, { recursive: true })
 const storeScreens = join(output, 'play-store-screens')
 const captureStore = process.env.DROP_CAPTURE_STORE_SCREENS === 'true'
 
-const pkg = 'com.dhkang9503.drop.debug'
-const component = `${pkg}/com.dhkang9503.drop.MainActivity`
+const pkg = 'com.draftlabs.drop.debug'
+const component = `${pkg}/com.draftlabs.drop.MainActivity`
 const adb = (...args: string[]) => execFileSync('adb', args, { timeout: 45_000 })
 const shell = (...args: string[]) => adb('shell', ...args).toString().trim()
 async function captureStoreScreen(page: Page, name: string, settle = 180) {

@@ -1,6 +1,6 @@
 # Android v0.10.1 테스트 빌드
 
-테스트 패키지는 `com.dhkang9503.drop.debug`이며 이번 버전은 `0.10.1`, versionCode는 `1001`이다. 이후 앱 버전을 올릴 때 `android-release.json`의 두 값을 함께 올린다.
+v0.10.1 당시 테스트 패키지는 `com.dhkang9503.drop.debug`였고 버전은 `0.10.1`, versionCode는 `1001`이었다. 현재 패키지는 [출시 체크리스트](RELEASE-CHECKLIST.md)에서 확인한다. 앱 버전을 올릴 때 `android-release.json`의 두 값을 함께 올린다.
 
 ## 테스트 서명 등록
 

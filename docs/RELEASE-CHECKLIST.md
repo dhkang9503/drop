@@ -1,6 +1,8 @@
 # DROP v0.12.1 출시 체크리스트
 
-기준일 2026-12-05. Android 후보 버전은 **0.12.1 / 1201**이다. 정식 패키지는 `com.dhkang9503.drop`, QA 패키지는 `com.dhkang9503.drop.debug`다. 두 패키지의 설치와 로컬 데이터는 각각 독립적이다. 개발자 표시명은 **DraftLabs Studio**, 공개 지원 주소는 **draftlabs.dev@gmail.com**이다.
+기준일 2026-12-07. Android 후보 버전은 **0.12.1 / 1201**이다. Play Console에 등록한 정식 패키지는 `com.draftlabs.drop`, QA 패키지는 `com.draftlabs.drop.debug`다. 개발자 표시명은 **DraftLabs Studio**, 공개 지원 주소는 **draftlabs.dev@gmail.com**이다.
+
+Android는 패키지마다 앱과 데이터를 분리한다. 기존 `com.dhkang9503.drop.debug`와 새 QA APK는 같은 QA 키를 사용해도 별도로 설치된다. 기존 설치에 남은 로컬 점수와 설정은 새 패키지로 자동 이전되지 않는다. 정식 Play 패키지와 QA 패키지도 각각의 저장공간을 사용한다.
 
 ## 상태
 
@@ -9,11 +11,11 @@
 | 캐릭터 PR #15 | 완료 | 웹 CI를 통과하고 `ecb5813b00bbcf3368fab72b3d8f37ffb8a3eac4`로 병합했다. Cloudflare 및 공개 번들의 빌드 SHA를 확인했다. |
 | 고정 QA APK 서명 | 완료 | GitHub Actions에 네 Secret과 인증서 지문 Variable을 등록했다. [#16 고정 서명 검사](https://github.com/dhkang9503/drop/actions/runs/47332279152)와 [v0.11.0 기준 APK 검사](https://github.com/dhkang9503/drop/actions/runs/47332369476)에서 APK의 실제 SHA-256 인증서 지문이 등록값과 일치했다. |
 | Android PR #16 | 완료 | Android 및 웹 CI를 통과하고 `6517c01589c04e64c9ef82a036b80c1c30ecd274`로 병합했다. 빠른 화면 잠금에서도 게임과 타이머가 일시정지되도록 화면 꺼짐 이벤트를 처리한다. |
-| 고정 QA APK 업데이트 | 완료 | API 36 에뮬레이터에서 서로 다른 CI 실행의 v0.11.0 (1100)에서 v0.12.0 (1200)으로 앱 삭제 없이 업데이트했다. 최고 기록, 일별 기록, 설정과 캐릭터 쿨다운을 확인했다. [교차 업데이트 검사](https://github.com/dhkang9503/drop/actions/runs/47355323319) |
+| 고정 QA APK 업데이트 | 이전 패키지 검증 완료 | API 36 에뮬레이터에서 같은 레거시 패키지의 v0.11.0 (1100)에서 v0.12.0 (1200)으로 업데이트하고 기록·설정·캐릭터 쿨다운을 확인했다. 새 패키지의 업데이트에는 `com.draftlabs.drop.debug`로 서명된 빌드 두 개가 필요하다. [교차 업데이트 검사](https://github.com/dhkang9503/drop/actions/runs/47355323319) |
 | 0.12의 QA APK, 그래픽과 등록 문구 | 완료 | QA APK는 파일 체크섬과 서명을 확인한다. [영어·한국어 등록 문구](play-store/LISTING.md)와 [그래픽](play-store/images)을 함께 사용한다. |
 | Play 업로드 서명·AdMob 설정 | 완료 | `play-upload`에서 실제 업로드 키로 인증서 요청을 서명해 검증했다. 업로드 인증서의 SHA-256은 등록한 지문과 일치했고 QA 인증서와 달랐다. 두 광고 ID는 제공받은 값 및 공개 게시자 레코드와 일치했다. [등록 설정 검사](https://github.com/dhkang9503/drop/actions/runs/47365158979) |
-| Google 계정 확인·Play Billing 공개 키 | PM 설정 필요 | Play Console과 AdMob 본인 인증 심사 이후 정식 패키지로 앱을 만들고 Play RSA 공개 키를 등록한다. |
-| 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 서명·무결성·번들 구조·권한·디버그 기능·페이지 정렬을 검사한다. v0.12.1 출시용 AAB에는 Play Billing 공개 키 등록이 필요하다. |
+| Google Play 개발자 확인·앱 등록·Play Billing 공개 키 | 등록 완료 | 새 Play 앱은 `com.draftlabs.drop`이다. 등록한 `DROP_PLAY_BILLING_PUBLIC_KEY`는 `play-upload`에서 출시 빌드로 전달된다. |
+| 정식 패키지와 AAB 검증 자동화 | 완료 | 수동 `DROP Play Bundle`이 업로드 서명과 지문, 무결성, 정식 패키지, 권한, 광고 ID, Billing 공개 키 및 페이지 정렬을 검사한다. 성공한 실행에서 AAB와 보고서를 내려받는다. |
 | 공식 사이트·법적 문서·지원 | 완료 | 앱 소개, 지원, 영·한 개인정보 처리방침과 이용약관을 준비했다. Android 설정에서 공식 URL을 외부 브라우저로 연다. |
 | app-ads.txt와 Search Console | PM 확인 필요 | 실제 게시자 레코드를 제공한다. AdMob 스니펫 대조와 크롤링 상태 확인, Search Console의 실제 인증 파일 발급은 계정에서 진행한다. |
 | AdMob 배너, UMP, Google Play 구매·복원·환불 | 실제 계정 테스트 필요 | 테스트 기기와 라이선스 테스터를 등록하고 아래 시나리오를 검증한다. |
@@ -24,7 +26,7 @@
 
 ### 고정 QA APK
 
-1. 이전에 설치한 APK의 인증서는 `apksigner verify --print-certs previous.apk`로 확인한다. 연결된 Android 기기에서는 `adb shell pm path com.dhkang9503.drop.debug`가 표시한 `base.apk`를 `adb pull <base.apk 경로> previous.apk`로 꺼낼 수 있다.
+1. 이전에 설치한 APK의 인증서는 `apksigner verify --print-certs previous.apk`로 확인한다. 연결된 Android 기기에서는 `adb shell pm path com.draftlabs.drop.debug`가 표시한 `base.apk`를 `adb pull <base.apk 경로> previous.apk`로 꺼낼 수 있다.
 2. 같은 인증서의 원본 키를 확보할 수 있으면 그 키를 사용한다. 과거에 임시 CI 키로 배포했고 원본 키를 복구할 수 없다면 새 고정 QA 키를 생성한다. 기존 설치와 인증서가 다르면 Android 업데이트가 거부된다. 앱 삭제 후 설치할 경우 기존 로컬 기록과 설정이 사라질 수 있다. Play 패키지는 QA 패키지의 데이터를 이어받지 않는다.
 3. 저장소 관리자 계정으로 아래 명령을 실행한다. 키스토어는 저장소 바깥의 개인 보호 디렉터리에 둔다. 비밀번호는 터미널 프롬프트에 입력한다. Gradle 로그, 채팅, 작업 산출물에는 키와 비밀번호를 남기지 않는다.
 
@@ -56,7 +58,7 @@ PKCS12로 새로 만든 키는 일반적으로 키 비밀번호와 키스토어 
 
 고정 서명 워크플로는 설치 파일의 SHA-256과 서명 인증서를 따로 검사한다. `apksigner`로 확인한 인증서 지문이 `DROP_ANDROID_DEBUG_CERT_SHA256`과 다르면 APK를 게시하기 전에 실패한다. 새 APK는 결과물의 `SHA256SUMS`와 `signature.txt`로도 검증할 수 있다.
 
-서로 다른 CI 실행 사이의 업데이트는 **DROP Android → Run workflow**에서 이전 고정 서명 실행 ID를 `previous_run_id`로 지정한다. 이 릴리스의 v0.11.0 기준은 [실행 47332369476](https://github.com/dhkang9503/drop/actions/runs/47332369476)이다. `allow_temporary_signing`은 끈 상태로 실행한다. 비교 작업은 두 APK의 패키지와 인증서, 파일 해시를 검증하고 이전 버전에서 게임 기록을 만든 뒤 `adb install -r`로 앱과 데이터를 유지하며 설치한다. 최고 기록, 날짜별 기록, 설정 및 장난꾸러기 블록 쿨다운을 설치 전후로 확인한다. 과거 임시 키 APK의 업데이트 가능 여부는 설치된 앱의 인증서에 따라 달라진다.
+서로 다른 CI 실행 사이의 업데이트는 **DROP Android → Run workflow**에서 이전 `com.draftlabs.drop.debug` 고정 서명 실행 ID를 `previous_run_id`로 지정한다. `allow_temporary_signing`은 끈 상태로 실행한다. 비교 작업은 두 APK의 패키지와 인증서, 파일 해시를 검증하고 이전 버전에서 게임 기록을 만든 뒤 `adb install -r`로 앱과 데이터를 유지하며 설치한다. 최고 기록, 날짜별 기록, 설정 및 장난꾸러기 블록 쿨다운을 설치 전후로 확인한다. 레거시 패키지의 아티팩트는 이전 패키지 검증 기록에서 확인한다.
 
 ### Play App Signing과 업로드 서명
 
@@ -93,7 +95,7 @@ gh variable set DROP_ANDROID_UPLOAD_CERT_SHA256 --repo "$DROP_REPO" --env play-u
 ```
 
 4. **Settings → Environments → play-upload → Environment variables**에 등록한 `DROP_ADMOB_APP_ID`는 `ca-app-pub-9209199149355545~1849097152`, `DROP_ADMOB_BANNER_ID`는 `ca-app-pub-9209199149355545/7460129440`이다. **Actions → DROP Play Bundle → Run workflow**에서 `operation=preflight`를 선택하면 업로드 인증서 지문, 실제 개인 키 서명, QA 키와의 분리, 광고 ID 요건을 검사한다. 두 비교 입력에 위 광고 ID를 넣으면 등록값과 정확히 일치하는지도 확인한다. 검사는 Play Billing 공개 키 등록 전에도 실행할 수 있으며 AAB를 만들지 않는다.
-5. Play Console에서 정식 패키지 `com.dhkang9503.drop` 앱을 선택한 뒤 **Monetize with Play → Monetization setup → Licensing**에서 앱의 Base64 RSA 공개 키를 복사한다. GitHub의 같은 `play-upload` 환경에서 **Environment variables → Add variable**에 이름 `DROP_PLAY_BILLING_PUBLIC_KEY`로 값을 한 줄로 붙여 넣는다. **Actions → DROP Play Bundle → Run workflow**에서 승인된 `main`과 `operation=bundle`을 선택한다. 성공 Artifact의 AAB와 `SHA256SUMS`, 인증서·권한 보고서를 함께 내려받아 `sha256sum -c SHA256SUMS`를 실행한다. Play Console에 등록할 업로드 인증서와 Play가 단말 배포용 APK에 쓰는 인증서는 각각 확인한다. [Play 라이선스 키](https://support.google.com/googleplay/android-developer/answer/186113?hl=en)
+5. Play Console에서 정식 패키지 `com.draftlabs.drop` 앱을 선택한 뒤 **Monetize with Play → Monetization setup → Licensing**에서 앱의 Base64 RSA 공개 키를 복사한다. GitHub의 같은 `play-upload` 환경에서 **Environment variables → Add variable**에 이름 `DROP_PLAY_BILLING_PUBLIC_KEY`로 값을 한 줄로 붙여 넣는다. **Actions → DROP Play Bundle → Run workflow**에서 승인된 `main`과 `operation=bundle`을 선택한다. 성공 Artifact의 AAB와 `SHA256SUMS`, 인증서·권한 보고서를 함께 내려받아 `sha256sum -c SHA256SUMS`를 실행한다. Play Console에 등록할 업로드 인증서와 Play가 단말 배포용 APK에 쓰는 인증서는 각각 확인한다. [Play 라이선스 키](https://support.google.com/googleplay/android-developer/answer/186113?hl=en)
 6. Console에 이미 사용된 최대 versionCode를 확인한다. 더 높은 값이 필요하면 `android-release.json`을 올리고 새 번들을 만든다. 같은 번들은 변경 없이 한 트랙에서 다음 트랙으로 승격할 수 있다. [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en) · [Android App Bundle](https://developer.android.com/guide/app-bundle)
 
 | 빌드 | 광고 | 결제 | 용도 |

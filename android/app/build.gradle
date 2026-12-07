@@ -12,13 +12,13 @@ def billingPublicKey = providers.gradleProperty('dropPlayBillingPublicKey').orEl
 
 
 android {
-    namespace = "com.dhkang9503.drop"
+    namespace = "com.draftlabs.drop"
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures {
         buildConfig true
     }
     defaultConfig {
-        applicationId "com.dhkang9503.drop"
+        applicationId "com.draftlabs.drop"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode releaseInfo.versionCode as int

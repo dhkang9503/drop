@@ -3,6 +3,7 @@
 | 필드 | en-US | ko-KR |
 | --- | --- | --- |
 | 앱 이름 | DROP | DROP |
+| Android 패키지 | `com.draftlabs.drop` | `com.draftlabs.drop` |
 | 개발자 | DraftLabs Studio | DraftLabs Studio |
 | 지원 이메일 | draftlabs.dev@gmail.com | draftlabs.dev@gmail.com |
 | 짧은 설명 | Stack blocks with one tap and discover 20 changing skies. | 한 번씩 탭해 블록을 쌓고, 스무 가지 하늘을 만나세요. |
