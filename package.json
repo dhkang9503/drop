@@ -1,6 +1,6 @@
 {
   "name": "drop",
-  "version": "0.9.1",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:monetization": "playwright test --config playwright.android.config.ts",
+    "test:ads": "playwright test --config playwright.android.config.ts",
     "test:production": "playwright test --config playwright.production.config.ts",
     "sim": "tsx scripts/sim.ts",
     "promo:render": "tsx scripts/promo/render.ts",

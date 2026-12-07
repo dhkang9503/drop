@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -16,19 +17,20 @@ import com.google.android.gms.ads.AdSize;
 import com.google.android.gms.ads.AdView;
 import com.google.android.gms.ads.LoadAdError;
 import com.google.android.gms.ads.MobileAds;
+import com.google.android.gms.ads.initialization.AdapterStatus;
 import com.google.android.ump.ConsentForm;
 import com.google.android.ump.ConsentInformation;
 import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.UserMessagingPlatform;
 
 final class DropBanner {
+    private static final String TAG = "DropAds";
     private final Activity activity;
     private final FrameLayout root;
     private final ConnectivityManager connectivity;
     private final ConsentInformation consent;
     private final Runnable changed;
     private final Runnable opened;
-    private final Runnable connectivityChanged;
     private final View.OnLayoutChangeListener resized = (v, l, t, r, b, ol, ot, or, ob) -> update();
     private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network network) { networkChanged(); }
@@ -40,10 +42,11 @@ final class DropBanner {
     private boolean registered;
     private boolean online;
     private boolean validated;
+    private boolean networkReported;
+    private String lastBannerState;
     private boolean foreground;
     private boolean show;
     private boolean consentScreen;
-    private boolean adFree;
     private boolean closed;
     private boolean updatingConsent;
     private boolean consentUpdated;
@@ -57,11 +60,10 @@ final class DropBanner {
     private boolean loaded;
     private boolean retryAfterReconnect;
 
-    DropBanner(Activity activity, Runnable changed, Runnable opened, Runnable connectivityChanged) {
+    DropBanner(Activity activity, Runnable changed, Runnable opened) {
         this.activity = activity;
         this.changed = changed;
         this.opened = opened;
-        this.connectivityChanged = connectivityChanged;
         root = activity.findViewById(android.R.id.content);
         // Android keeps each gesture with the sibling that handled DOWN, even with a second pointer.
         root.setMotionEventSplittingEnabled(false);
@@ -72,7 +74,9 @@ final class DropBanner {
         try {
             connectivity.registerDefaultNetworkCallback(networkCallback);
             registered = true;
-        } catch (RuntimeException ignored) { /* Recheck the active network when the Activity resumes. */ }
+        } catch (RuntimeException ignored) {
+            Log.w(TAG, "Network monitor unavailable; checking again when resumed");
+        }
     }
 
     boolean needsPrivacyOptions() {
@@ -84,13 +88,6 @@ final class DropBanner {
     void screen(boolean showBanner, boolean canPresentConsent) {
         show = showBanner;
         consentScreen = canPresentConsent;
-        update();
-    }
-
-    void setAdFree(boolean value) {
-        if (adFree == value) return;
-        adFree = value;
-        if (adFree) destroyView();
         update();
     }
 
@@ -109,9 +106,12 @@ final class DropBanner {
         if (!foreground || privacyShowing || !needsPrivacyOptions()) return;
         privacyShowing = true;
         hide();
+        Log.i(TAG, "UMP privacy options opening");
         UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
             if (closed) return;
             privacyShowing = false;
+            if (error == null) Log.i(TAG, "UMP privacy options closed; canRequestAds=" + consent.canRequestAds());
+            else Log.w(TAG, "UMP privacy options failed code=" + error.getErrorCode());
             if (!consent.canRequestAds()) destroyView();
             changed.run();
             update();
@@ -131,18 +131,22 @@ final class DropBanner {
     private void networkChanged() {
         activity.runOnUiThread(() -> {
             if (closed) return;
-            boolean available = isOnline();
+            NetworkCapabilities active = capabilities();
+            boolean available = active != null && active.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            boolean validatedNow = active != null && active.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if (!networkReported || online != available || validated != validatedNow) {
+                Log.i(TAG, "Network internet=" + available + " validated=" + validatedNow);
+                networkReported = true;
+            }
             if (available && !online) {
                 retryConsent();
-                if (retryAfterReconnect) destroyView();
+                if (retryAfterReconnect) {
+                    Log.i(TAG, "Banner retry on reconnect");
+                    destroyView();
+                }
             }
             online = available;
-            NetworkCapabilities active = capabilities();
-            boolean validatedNow = active != null && active.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-            if (validated != validatedNow) {
-                validated = validatedNow;
-                if (foreground) connectivityChanged.run();
-            }
+            validated = validatedNow;
             update();
         });
     }
@@ -154,20 +158,29 @@ final class DropBanner {
 
     private void update() {
         if (closed || !foreground) return;
-        if (online && (consentScreen || show) && !adFree) {
+        if (online && (consentScreen || show)) {
             requestConsent();
             presentRequiredConsent();
         }
         Insets safe = safeInsets();
         int width = AdSize.BANNER.getWidthInPixels(activity);
-        boolean visible = show && !adFree && !privacyShowing && online && consent.canRequestAds() &&
-            root.getWidth() - safe.left - safe.right >= width;
-        if (!visible) { hide(); return; }
+        String blocked = bannerBlockReason(root.getWidth() - safe.left - safe.right, width);
+        if (blocked != null) {
+            reportBannerState(blocked);
+            hide();
+            return;
+        }
         if (!initialized) {
+            reportBannerState("waiting for SDK initialization");
             if (!initializing) {
                 initializing = true;
+                Log.i(TAG, "Mobile Ads initialization started");
                 new Thread(() -> MobileAds.initialize(activity.getApplicationContext(), status -> activity.runOnUiThread(() -> {
                     if (closed) return;
+                    var adapters = status.getAdapterStatusMap().values();
+                    long ready = adapters.stream().filter(adapter ->
+                        adapter.getInitializationState() == AdapterStatus.State.READY).count();
+                    Log.i(TAG, "Mobile Ads initialization finished; readyAdapters=" + ready + "/" + adapters.size());
                     initialized = true;
                     initializing = false;
                     update();
@@ -175,6 +188,7 @@ final class DropBanner {
             }
             return;
         }
+        reportBannerState("eligible");
         if (ad == null) attach(width, safe);
         var layout = (FrameLayout.LayoutParams) ad.getLayoutParams();
         if (layout.bottomMargin != safe.bottom || layout.leftMargin != safe.left || layout.rightMargin != safe.right) {
@@ -188,14 +202,32 @@ final class DropBanner {
         }
     }
 
+    private String bannerBlockReason(int availableWidth, int requiredWidth) {
+        if (!show) return "hidden on this screen";
+        if (!online) return "offline";
+        if (privacyShowing) return "privacy form open";
+        if (!consent.canRequestAds()) return "UMP canRequestAds=false";
+        if (availableWidth < requiredWidth) return "insufficient width for 320dp banner";
+        return null;
+    }
+
+    private void reportBannerState(String state) {
+        if (state.equals(lastBannerState)) return;
+        lastBannerState = state;
+        Log.i(TAG, "Banner state=" + state);
+    }
+
     private void requestConsent() {
         if (updatingConsent || consentUpdated) return;
         updatingConsent = true;
+        Log.i(TAG, "UMP update started");
         consent.requestConsentInfoUpdate(activity, new ConsentRequestParameters.Builder().build(), () -> {
             if (closed) return;
             updatingConsent = false;
             consentUpdated = true;
             consentFailed = false;
+            Log.i(TAG, "UMP update completed; canRequestAds=" + consent.canRequestAds()
+                + " formAvailable=" + consent.isConsentFormAvailable());
             changed.run();
             update();
         }, error -> {
@@ -204,6 +236,7 @@ final class DropBanner {
             // Wait for a later foreground session or an actual reconnect.
             consentUpdated = true;
             consentFailed = true;
+            Log.w(TAG, "UMP update failed code=" + error.getErrorCode() + " canRequestAds=" + consent.canRequestAds());
             changed.run();
         });
     }
@@ -213,6 +246,7 @@ final class DropBanner {
             consent.getConsentStatus() != ConsentInformation.ConsentStatus.REQUIRED || !consent.isConsentFormAvailable()) return;
         if (waitingForm == null) {
             loadingForm = true;
+            Log.i(TAG, "UMP required form loading");
             UserMessagingPlatform.loadConsentForm(activity, form -> {
                 if (closed) return;
                 waitingForm = form;
@@ -222,6 +256,7 @@ final class DropBanner {
                 if (closed) return;
                 loadingForm = false;
                 formFailed = true;
+                Log.w(TAG, "UMP required form load failed code=" + error.getErrorCode());
                 changed.run();
             });
             return;
@@ -230,10 +265,15 @@ final class DropBanner {
         waitingForm = null;
         privacyShowing = true;
         hide();
+        Log.i(TAG, "UMP required form opening");
         form.show(activity, error -> {
             if (closed) return;
             privacyShowing = false;
-            if (error != null) formFailed = true;
+            if (error == null) Log.i(TAG, "UMP required form closed; canRequestAds=" + consent.canRequestAds());
+            else {
+                formFailed = true;
+                Log.w(TAG, "UMP required form failed code=" + error.getErrorCode());
+            }
             if (!consent.canRequestAds()) destroyView();
             changed.run();
             update();
@@ -249,6 +289,7 @@ final class DropBanner {
             @Override public void onAdLoaded() {
                 if (ad != banner) return;
                 loaded = true;
+                Log.i(TAG, "Banner loaded");
                 retryAfterReconnect = false;
                 changed.run();
             }
@@ -256,6 +297,11 @@ final class DropBanner {
                 if (ad != banner) return;
                 loaded = false;
                 retryAfterReconnect = error.getCode() == AdRequest.ERROR_CODE_NETWORK_ERROR;
+                // SDK error messages, causes and response details can contain identifiers.
+                String domain = MobileAds.ERROR_DOMAIN.equals(error.getDomain()) ? "google-mobile-ads" : "other";
+                Log.w(TAG, "Banner load failed domain=" + domain + " code=" + error.getCode()
+                    + " responseInfoAvailable=" + (error.getResponseInfo() != null)
+                    + " retryOnReconnect=" + retryAfterReconnect);
                 changed.run();
             }
             @Override public void onAdOpened() {
@@ -267,6 +313,7 @@ final class DropBanner {
         position(layout, safe);
         root.addView(banner, layout);
         receiving = true;
+        Log.i(TAG, "Banner request started size=320x50dp");
         banner.loadAd(new AdRequest.Builder().build());
     }
 

@@ -9,7 +9,7 @@ import { SHARE_URL } from '../share-link'
 import { blockUnit } from '../ui/messages'
 import { NativeStorage } from './native-storage'
 import type { Platform } from './platform'
-import { initialMonetization, type AdScreen, type Monetization, type MonetizationState } from './monetization'
+import { initialAdState, type AdScreen, type Ads, type AdState } from './ads'
 
 type Insets = { top: number; bottom: number }
 const device = registerPlugin<{
@@ -23,17 +23,15 @@ const device = registerPlugin<{
     (name: 'screenOff', listener: () => void): Promise<PluginListenerHandle>
   }
 }>('DropDevice')
-const shop = registerPlugin<{
-  getState: () => Promise<MonetizationState>
+const adPlugin = registerPlugin<{
+  getState: () => Promise<AdState>
   setScreen: (screen: AdScreen) => Promise<void>
-  buy: () => Promise<void>
-  restore: () => Promise<void>
   privacy: () => Promise<void>
   addListener: {
-    (name: 'stateChanged', listener: (state: MonetizationState) => void): Promise<PluginListenerHandle>
+    (name: 'stateChanged', listener: (state: AdState) => void): Promise<PluginListenerHandle>
     (name: 'adOpened', listener: () => void): Promise<PluginListenerHandle>
   }
-}>('DropMonetization')
+}>('DropAds')
 
 const CACHE = 'drop-share'
 const EXPIRY_MS = 24 * 60 * 60 * 1000
@@ -82,10 +80,10 @@ function applyInsets(insets: Insets) {
 export async function androidPlatform(): Promise<Platform> {
   document.documentElement.dataset.platform = 'android'
   const key = 'drop.snapshot.v1'
-  const [saved, insets, monetizationState] = await Promise.all([
+  const [saved, insets, adState] = await Promise.all([
     Preferences.get({ key }).catch(() => undefined),
     device.getInsets().catch(() => undefined),
-    shop.getState().catch(() => initialMonetization),
+    adPlugin.getState().catch(() => initialAdState),
   ])
   let storage: NativeStorage | undefined
   if (saved) {
@@ -95,26 +93,24 @@ export async function androidPlatform(): Promise<Platform> {
   if (insets) applyInsets(insets)
   handle(pruneShareCache())
 
-  const monetization: Monetization = {
-    current: monetizationState,
+  const nativeAds: Ads = {
+    current: adState,
     watch: (changed, opened) => {
-      handle(shop.addListener('stateChanged', state => { monetization.current = state; changed(state) }))
-      handle(shop.addListener('adOpened', opened))
+      handle(adPlugin.addListener('stateChanged', state => { nativeAds.current = state; changed(state) }))
+      handle(adPlugin.addListener('adOpened', opened))
     },
-    screen: screen => handle(shop.setScreen(screen)),
-    buy: () => handle(shop.buy()),
-    restore: () => handle(shop.restore()),
-    privacy: () => handle(shop.privacy()),
+    screen: screen => handle(adPlugin.setScreen(screen)),
+    privacy: () => handle(adPlugin.privacy()),
   }
-  let activeMonetization = monetization
+  let ads = nativeAds
   if (import.meta.env.DEV) {
-    const { testMonetization } = await import('./monetization-dev')
-    activeMonetization = testMonetization() ?? monetization
+    const { testAds } = await import('./ads-dev')
+    ads = testAds() ?? nativeAds
   }
 
   return {
     storage,
-    monetization: activeMonetization,
+    ads,
     native: {
       requestAudio: () => handle(device.requestAudio()),
       releaseAudio: () => handle(device.releaseAudio()),

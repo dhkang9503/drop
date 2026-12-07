@@ -3,10 +3,11 @@ import { expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
-const [apk, output = 'work/android-monetization'] = process.argv.slice(2)
-if (!apk) throw new Error('Usage: tsx scripts/android/monetization-smoke.ts <debug.apk> [output-directory]')
+const [apk, output = 'work/android-ads', legacyPurchaseApk] = process.argv.slice(2)
+if (!apk) throw new Error('Usage: tsx scripts/android/ads-smoke.ts <debug.apk> [output-directory] [legacy-purchase.apk]')
 mkdirSync(output, { recursive: true })
 const pkg = 'com.draftlabs.drop.debug'
+const legacyPreferences = 'shared_prefs/drop.billing.mock.xml'
 const adb = (...args: string[]) => execFileSync('adb', args, { timeout: args[0] === 'install' ? 150_000 : 60_000 })
 const shell = (...args: string[]) => adb('shell', ...args).toString().trim()
 const timeout = 60_000
@@ -21,10 +22,10 @@ async function waitForHome(page: Page) {
     undefined, { timeout })
 }
 
-async function open(mock?: string) {
+async function open(legacyPurchase = false) {
   shell('am', 'force-stop', pkg)
   const launch = shell('am', 'start', '-W', '-n', `${pkg}/com.draftlabs.drop.MainActivity`,
-    ...(mock ? ['--es', 'drop_mock_billing', mock] : []))
+    ...(legacyPurchase ? ['--es', 'drop_mock_billing', 'success'] : []))
   expect(launch).toMatch(/Status:\s*ok/i)
   let pid = ''
   await expect.poll(() => {
@@ -54,6 +55,11 @@ async function tapUntilShown(page: Page, control: Locator, destination: Locator)
 
 async function verifyBanner() {
   const page = await open()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await tapUntilShown(page, page.getByRole('button', { name: 'Settings', exact: true }), settings)
+  await expect(settings).not.toContainText(/Remove Ads|Restore Purchases/)
+  await tap(page, settings.getByRole('button', { name: 'Close', exact: true }))
+  await expect(settings).toBeHidden()
   const viewport = page.locator('.viewport')
   const adSpace = page.locator('.native-ad-space')
   await expect(adSpace).toBeHidden()
@@ -104,19 +110,22 @@ async function verifyBanner() {
   await expect(page.locator('#result-score')).toHaveText('1')
   await expect(viewport).toHaveAttribute('data-native-ad-loaded', '')
   await expect(page.locator('.native-ad-space')).toBeVisible()
+  const diagnostics = shell('logcat', '-d', '-v', 'brief', '-s', 'DropAds:I')
+  expect(diagnostics).toContain('UMP update completed; canRequestAds=true')
+  expect(diagnostics).toContain('Mobile Ads initialization finished')
+  expect(diagnostics).toContain('Banner request started size=320x50dp')
+  expect(diagnostics).toContain('Banner loaded')
   console.log('The native Google test banner stayed visible through results and kept cross-boundary touches out of the other view.')
 }
 
-async function verifyMockPurchase() {
-  const mock = await open('success')
-  const settings = mock.getByRole('dialog', { name: 'Settings' })
-  await tapUntilShown(mock, mock.getByRole('button', { name: 'Settings', exact: true }), settings)
-  await tap(mock, mock.getByRole('button', { name: 'Test purchase', exact: true }))
-  await expect(mock.locator('#buy-ads')).toHaveText('Purchased')
-  await tap(mock, mock.getByRole('button', { name: 'Close', exact: true }))
-  await tapUntilShown(mock, play(mock), mock.locator('#score'))
-  await expect(mock.locator('.native-ad-space')).toBeHidden()
-  console.log('Native Mock Billing removed the banner area after a successful test purchase.')
+async function createLegacyPurchase(legacyApk: string) {
+  expect(adb('install', '--no-streaming', '-r', legacyApk).toString()).toContain('Success')
+  const legacy = await open(true)
+  const settings = legacy.getByRole('dialog', { name: 'Settings' })
+  await tapUntilShown(legacy, legacy.getByRole('button', { name: 'Settings', exact: true }), settings)
+  await tap(legacy, legacy.getByRole('button', { name: 'Test purchase', exact: true }))
+  await expect(legacy.locator('#buy-ads')).toHaveText('Purchased')
+  await expect.poll(() => shell(`run-as ${pkg} test -f ${legacyPreferences} && echo present || true`)).toBe('present')
 }
 
 try {
@@ -128,16 +137,15 @@ try {
     message: 'The Google emulator needs an active default network before starting the app',
     timeout,
   }).toMatch(/^\d+$/)
+  if (legacyPurchaseApk) await createLegacyPurchase(legacyPurchaseApk)
   expect(adb('install', '--no-streaming', '-r', apk).toString()).toContain('Success')
-  const errors: unknown[] = []
-  for (const verify of [verifyBanner, verifyMockPurchase]) {
-    try { await verify() }
-    catch (error) {
-      errors.push(error)
-      console.error(error)
-      try { writeFileSync(`${output}/${verify.name}-failure.png`, adb('exec-out', 'screencap', '-p')) }
-      catch { /* Keep the failed assertion even when the emulator cannot take a screenshot. */ }
-    }
+  await verifyBanner()
+  if (legacyPurchaseApk) {
+    expect(shell(`run-as ${pkg} test ! -e ${legacyPreferences} && echo removed || true`)).toBe('removed')
+    console.log('The in-place update cleared old ownership and loaded the native Google test banner.')
   }
-  if (errors.length) throw new AggregateError(errors, 'Native monetization smoke checks failed')
+} catch (error) {
+  try { writeFileSync(`${output}/ads-smoke-failure.png`, adb('exec-out', 'screencap', '-p')) }
+  catch { /* Keep the original failure when the emulator cannot take a screenshot. */ }
+  throw error
 } finally { await device.close() }

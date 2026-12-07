@@ -21,7 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run lint && npm run typecheck && npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e && npm run test:monetization
+      - run: npm run test:e2e && npm run test:ads
       - run: npm run build
       - run: npm run test:production
       - run: npm run stress && npm run sim:endless

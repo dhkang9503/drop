@@ -21,14 +21,12 @@ PERMISSIONS = {
     "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
     "android.permission.ACCESS_ADSERVICES_TOPICS",
     "com.google.android.gms.permission.AD_ID",
-    "com.android.vending.BILLING",
     f"{PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
 REQUIRED_PERMISSIONS = {
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.INTERNET",
     "android.permission.VIBRATE",
-    "com.android.vending.BILLING",
 }
 
 
@@ -60,7 +58,8 @@ def verify_manifest(jar, bundle, release):
     meta = {entry.get(ANDROID + "name"): entry.get(ANDROID + "value") for entry in app.findall("meta-data")}
     require(meta.get("com.google.android.gms.ads.APPLICATION_ID") == os.environ["DROP_ADMOB_APP_ID"],
             "Unexpected AdMob application ID")
-    require(meta.get("com.google.android.play.billingclient.version") == "9.1.0", "Unexpected Play Billing version")
+    require(not any("billing" in value.lower() for entry in manifest.iter() for value in entry.attrib.values()),
+            "Billing configuration or permission in the Play manifest")
     permissions = {entry.get(ANDROID + "name") for entry in manifest if entry.tag.startswith("uses-permission")}
     require(REQUIRED_PERMISSIONS <= permissions <= PERMISSIONS, "Unexpected manifest permissions")
     return sorted(permissions)
@@ -77,15 +76,19 @@ def verify_code(archive):
     require(scripts, "Missing Android JavaScript assets")
     for name in scripts:
         code = archive.read(name)
-        require(b"mockBilling" not in code and b"drop:test-ad-screen" not in code, "Development code in web assets")
-    dex = [name for name in names if re.fullmatch(r"base/dex/classes\d*\.dex", name)]
+        require(not any(marker in code for marker in (
+            b"mockBilling", b"drop:test-ad-screen", b"drop:test-ad-privacy", b"Restore Purchases", b"buy-ads",
+        )), "Debug ad scaffolding or purchase UI in Android web assets")
+    dex = [name for name in names if re.fullmatch(r"[^/]+/dex/classes\d*\.dex", name)]
     require(dex, "Missing Android bytecode")
     bytecode = b"".join(archive.read(name) for name in dex)
-    require(f"L{PACKAGE.replace('.', '/')}/DropBilling;".encode() in bytecode,
-            "Missing Play Billing bridge for the release package")
-    require(b"drop_mock_billing" not in bytecode, "Native Mock Billing switch in the Play bundle")
+    for marker in (
+        b"Lcom/android/billingclient/", b"Lcom/android/vending/billing/",
+        b"Lcom/draftlabs/drop/DropBilling;", b"Lcom/draftlabs/drop/PlaySignature;",
+        b"PLAY_BILLING_KEY", b"drop_mock_billing",
+    ):
+        require(marker not in bytecode, f"Billing code in the Play bundle: {marker.decode()}")
     require(os.environ["DROP_ADMOB_BANNER_ID"].encode() in bytecode, "Release banner ID missing from Android code")
-    require(os.environ["DROP_PLAY_BILLING_PUBLIC_KEY"].encode() in bytecode, "Play public verification key missing")
     require(b"ca-app-pub-3940256099942544/6300978111" not in bytecode, "Debug banner ID in Android code")
 
 
@@ -120,7 +123,7 @@ if __name__ == "__main__":
     print(f"{PACKAGE} {release['version']} ({release['versionCode']}) minimum API 24, target API 36")
     print("Android activity, FileProvider and Capacitor application ID verified")
     print("Configured AdMob app and banner IDs verified")
-    print("Configured Play Billing public key verified in Android bytecode")
+    print("No Billing permission, SDK, public key field, or purchase UI in the Play bundle")
     print(native)
     print("Permissions")
     print("\n".join(permissions))

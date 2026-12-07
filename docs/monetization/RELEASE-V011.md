@@ -1,5 +1,7 @@
 # DROP v0.11 수익화 검증 및 출시 설정
 
+이 문서는 v0.11의 보관 기록이다. v0.13.0의 배너 전용 정책과 운영 절차는 [출시 체크리스트](../RELEASE-CHECKLIST.md)를 따른다.
+
 Android는 Google Mobile Ads SDK 25.5.0, UMP 4.0.0, Google Play Billing 9.1.0을 최소 API 24의 Capacitor 앱에 작은 네이티브 브리지로 연결한다. 웹은 기존 임시 배너를 사용한다. 앱 ID와 광고 단위는 Debug의 Google 공식 데모 설정과 Release의 게시자 설정으로 분리한다. [Google SDK 설치](https://developers.google.com/admob/android/quick-start) · [고정 크기 배너](https://developers.google.com/admob/android/banner/fixed-size) · [테스트 광고](https://developers.google.com/admob/android/test-ads) · [UMP](https://developers.google.com/admob/android/privacy) · [Play Billing](https://developer.android.com/google/play/billing/integrate)
 
 ## 배너와 게임 입력

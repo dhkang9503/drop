@@ -10,7 +10,7 @@ on:
         description: Earlier fixed-signing run ID to verify a data-preserving update
         type: string
       verify_test_banner:
-        description: Exercise the official AdMob test creative online
+        description: Exercise official AdMob test ads online
         type: boolean
         default: false
       capture_store_screens:
@@ -129,8 +129,7 @@ jobs:
           unzip -p "$apk" assets/public/index.html | grep -F 'lang="en"'
           unzip -Z1 "$apk" > work/android-apk/entries.txt
           grep -F 'android.permission.INTERNET' work/android-apk/package.txt
-          grep -F 'com.android.vending.BILLING' work/android-apk/package.txt
-          if grep -Eq 'assets/public/sw\.js$|android\.permission\.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_[A-Z_]*LOCATION|READ_CONTACTS)' work/android-apk/{entries,package}.txt; then
+          if grep -Eq 'com\.android\.vending\.BILLING|assets/public/sw\.js$|android\.permission\.(READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_[A-Z_]*LOCATION|READ_CONTACTS)' work/android-apk/{entries,package}.txt; then
             exit 1
           fi
           rm work/android-apk/entries.txt
@@ -170,14 +169,14 @@ jobs:
           name: ${{ needs.build.outputs.artifact }}
           path: work/android-apk
       - name: Validate requested comparison run
-        if: matrix.suite == 'offline' && inputs.previous_run_id != ''
+        if: inputs.previous_run_id != ''
         env:
           PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
           SIGNING: ${{ needs.build.outputs.signing }}
         run: |
           [[ "$SIGNING" == fixed && "$PREVIOUS_RUN_ID" =~ ^[0-9]+$ && "$PREVIOUS_RUN_ID" != "$GITHUB_RUN_ID" ]]
       - uses: actions/download-artifact@v8
-        if: matrix.suite == 'offline' && inputs.previous_run_id != ''
+        if: inputs.previous_run_id != ''
         with:
           pattern: DROP-*-debug
           path: work/previous-android-apk
@@ -241,11 +240,27 @@ jobs:
             (cd work/previous-android-apk && sha256sum -c SHA256SUMS)
           fi
           npx tsx scripts/android/smoke.ts "${candidate[0]}" work/android-smoke "${baseline[@]}"
-      - name: Verify the Google test banner and native Mock Billing
+      - name: Verify the Google test banner
         if: matrix.suite == 'google'
+        env:
+          PREVIOUS_RUN_ID: ${{ inputs.previous_run_id }}
         run: |
+          set -euo pipefail
+          shopt -s nullglob
+          candidate=(work/android-apk/*.apk)
+          [[ ${#candidate[@]} == 1 ]]
           (cd work/android-apk && sha256sum -c SHA256SUMS)
-          npx tsx scripts/android/monetization-smoke.ts work/android-apk/*.apk work/android-smoke
+          legacy_purchase=()
+          if [[ -n "$PREVIOUS_RUN_ID" ]]; then
+            baseline=(work/previous-android-apk/*.apk)
+            [[ ${#baseline[@]} == 1 && "$(cat work/previous-android-apk/signing-profile.txt)" == fixed ]]
+            (cd work/previous-android-apk && sha256sum -c SHA256SUMS)
+            # Only the pre-removal baseline can create the old entitlement via its debug UI.
+            if grep -Fq 'com.android.vending.BILLING' work/previous-android-apk/package.txt; then
+              legacy_purchase=("${baseline[0]}")
+            fi
+          fi
+          npx tsx scripts/android/ads-smoke.ts "${candidate[0]}" work/android-smoke "${legacy_purchase[@]}"
       - name: Check DROP for crashes and ANRs
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         run: |

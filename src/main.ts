@@ -13,7 +13,7 @@ import { Onboarding } from './ui/onboarding'
 import { MischievousBlock } from './ui/mischievous-block'
 import { androidBuild, messages as m } from './ui/messages'
 import { browserPlatform, type Platform } from './platform/platform'
-import { adScreen } from './platform/monetization'
+import { adScreen } from './platform/ads'
 import { Recorder, type Replay } from './replay/replay'
 import { PreferenceStore } from './storage/preferences'
 import { CAMEO_POLICY, createCameoRoll } from './storage/cameo'
@@ -32,8 +32,8 @@ function boot(platform: Platform) {
     feedback.unlock()
     preferences.save()
   })
-  const monetization = platform.monetization
-  const banner = monetization ? mountNativeAdSpace(view.viewport) : mountTestBanner(view.viewport)
+  const ads = platform.ads
+  const banner = ads ? mountNativeAdSpace(view.viewport) : mountTestBanner(view.viewport)
   const onboarding = new Onboarding(view.hud)
   const calendar = new Calendar(view.stage, records)
   const scene = new Scene(view.canvas)
@@ -53,7 +53,6 @@ function boot(platform: Platform) {
   let imageRequested = false
   let sharing = false
   let newBest = false
-  let bannerReserved = false
   let previousAdScreen: number | undefined
 
   const input = new PointerInput(view.canvas, {
@@ -94,8 +93,7 @@ function boot(platform: Platform) {
     }
     game = new Game(ENDLESS_RULES)
     game.start({ seed, mode: 'normal', pressure: 'standard', best: records.best, grace })
-    bannerReserved = !monetization?.current.adFree
-    banner(bannerReserved)
+    banner(true)
     resizeScene()
     onboarding.start()
     const recorder = new Recorder(game.session)
@@ -195,7 +193,6 @@ function boot(platform: Platform) {
         game.home()
         preparedImage = undefined
         view.configureShare(false)
-        bannerReserved = false
         banner(false)
         resizeScene()
         offlineUpdates?.check()
@@ -213,9 +210,7 @@ function boot(platform: Platform) {
       case 'copyLink': if (view.sharingResult) void copyLink(); break
       case 'settings': view.configure(true); break
       case 'close': view.configure(false); break
-      case 'buyAds': if (view.configuring && game.phase === 'HOME') monetization?.buy(); break
-      case 'restoreAds': if (view.configuring && game.phase === 'HOME') monetization?.restore(); break
-      case 'adPrivacy': if (view.configuring && game.phase === 'HOME') monetization?.privacy(); break
+      case 'adPrivacy': if (view.configuring && game.phase === 'HOME') ads?.privacy(); break
       case 'sound':
         settings.sound = !settings.sound
         if (settings.sound) feedback.unlock()
@@ -252,9 +247,9 @@ function boot(platform: Platform) {
     },
   })
   window.addEventListener('pagehide', event => { if (event.persisted) pause(); else finish() })
-  if (monetization) {
-    view.monetization(monetization.current)
-    monetization.watch(state => view.monetization(state), () => pause(true))
+  if (ads) {
+    view.adState(ads.current)
+    ads.watch(state => view.adState(state), () => pause(true))
   }
 
   function frame(now: number) {
@@ -288,13 +283,12 @@ function boot(platform: Platform) {
     feedback.atmosphere(musicZone)
     calendar.update(now)
     view.update(game, records.best, settings, scene.reduceMotion, calendar.openNow, newBest)
-    if (monetization) {
-      const screen = adScreen(game.phase, bannerReserved, monetization.current.adFree,
-        view.configuring || calendar.openNow || view.sharingResult, view.configuring)
-      const key = Number(screen.showBanner) + 2 * Number(screen.canPresentConsent) + 4 * Number(screen.canPurchase)
+    if (ads) {
+      const screen = adScreen(game.phase, view.configuring || calendar.openNow || view.sharingResult)
+      const key = Number(screen.showBanner) + 2 * Number(screen.canPresentConsent)
       if (key !== previousAdScreen) {
         previousAdScreen = key
-        monetization.screen(screen)
+        ads.screen(screen)
       }
     }
     offlineUpdates?.apply()
