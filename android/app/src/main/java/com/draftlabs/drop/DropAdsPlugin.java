@@ -7,60 +7,51 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-@CapacitorPlugin(name = "DropMonetization")
-public final class DropMonetizationPlugin extends Plugin {
-    private DropBilling billing;
+@CapacitorPlugin(name = "DropAds")
+public final class DropAdsPlugin extends Plugin {
     private DropBanner banner;
-    private boolean canPurchase;
 
     @Override public void load() {
         getActivity().runOnUiThread(() -> {
-            billing = new DropBilling(getActivity(), this::changed, () -> canPurchase);
-            banner = new DropBanner(getActivity(), this::changed, () -> notifyListeners("adOpened", new JSObject()), billing::refresh);
-            banner.setAdFree(billing.adFree());
+            // Old versions stored receipts in dedicated preferences, separate from game data and consent.
+            getActivity().deleteSharedPreferences("drop.billing.v1");
+            getActivity().deleteSharedPreferences("drop.billing.mock");
+            banner = new DropBanner(getActivity(), this::changed, () -> notifyListeners("adOpened", new JSObject()));
             if (getActivity().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) handleOnResume();
         });
     }
 
     private void changed() {
-        if (billing == null || banner == null) return;
-        banner.setAdFree(billing.adFree());
         notifyListeners("stateChanged", snapshot(), true);
     }
 
     private JSObject snapshot() {
-        return billing.state().put("privacyRequired", banner.needsPrivacyOptions()).put("bannerLoaded", banner.loaded());
+        return new JSObject().put("privacyRequired", banner.needsPrivacyOptions()).put("bannerLoaded", banner.loaded());
     }
 
     @PluginMethod public void getState(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            if (billing == null || banner == null) call.reject("Monetization unavailable.");
+            if (banner == null) call.reject("Ads unavailable.");
             else call.resolve(snapshot());
         });
     }
 
     @PluginMethod public void setScreen(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            canPurchase = call.getBoolean("canPurchase", false);
             if (banner != null) banner.screen(call.getBoolean("showBanner", false), call.getBoolean("canPresentConsent", false));
             call.resolve();
         });
     }
 
-    @PluginMethod public void buy(PluginCall call) { act(call, () -> billing.buy()); }
-    @PluginMethod public void restore(PluginCall call) { act(call, () -> billing.restore()); }
-    @PluginMethod public void privacy(PluginCall call) { act(call, () -> banner.privacy()); }
-
-    private void act(PluginCall call, Runnable action) {
+    @PluginMethod public void privacy(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            if (canPurchase && billing != null && banner != null) action.run();
+            if (banner != null) banner.privacy();
             call.resolve();
         });
     }
 
     @Override protected void handleOnResume() {
         if (banner != null) banner.resume();
-        if (billing != null) billing.refresh();
     }
 
     @Override protected void handleOnPause() {
@@ -69,6 +60,5 @@ public final class DropMonetizationPlugin extends Plugin {
 
     @Override protected void handleOnDestroy() {
         if (banner != null) banner.close();
-        if (billing != null) billing.close();
     }
 }

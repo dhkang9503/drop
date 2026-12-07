@@ -1,12 +1,12 @@
 import type { Grade } from '../engine/rules'
 import type { RecordDriver } from '../storage/records'
 import { copyShareLink, downloadResult, shareResult } from '../ui/share'
-import type { Monetization } from './monetization'
+import type { Ads } from './ads'
 
 export type Platform = {
   storage?: RecordDriver
   locks?: Pick<LockManager, 'request'>
-  monetization?: Monetization
+  ads?: Ads
   native?: {
     requestAudio: () => void
     releaseAudio: () => void

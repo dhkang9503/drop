@@ -7,11 +7,11 @@ import { sceneryFor } from '../render/scenery'
 import { PERFECT_BONUS, warningBand } from '../engine/pressure'
 import { PRIVACY_URL, SHARE_URL, SUPPORT_URL, TERMS_URL } from '../share-link'
 import type { Preferences } from '../storage/preferences'
-import type { MonetizationState } from '../platform/monetization'
+import type { AdState } from '../platform/ads'
 
 export type Action = 'play' | 'pause' | 'resume' | 'restart' | 'home' | 'settings' | 'close' | 'sound' | 'vibration' |
   'share' | 'closeShare' | 'saveImage' | 'copyLink' | 'records' | 'windTutorial' | 'music' | 'motion' |
-  'buyAds' | 'restoreAds' | 'adPrivacy'
+  'adPrivacy'
 export type Volume = 'musicVolume' | 'effectsVolume'
 
 const button = (action: Action, style: string, label: string, id = '') =>
@@ -122,19 +122,10 @@ export class View {
                 ${slider('effectsVolume', m.effectsVolume)}
                 <div class="settings-toggles">${toggleRow('motion', m.reduceMotion)}${toggleRow('vibration', m.vibration)}</div>
                 ${toggleRow('windTutorial', m.windTutorial)}
-                <section id="monetization" class="settings-purchase" aria-label="Remove Ads" hidden>
-                  <h3>Remove Ads</h3>
-                  <p>Enjoy DROP without ads. Forever.</p>
-                  <div class="settings-toggles">
-                    ${button('buyAds', 'secondary', 'Unavailable', 'buy-ads')}
-                    ${button('restoreAds', 'utility', 'Restore Purchases', 'restore-ads')}
-                  </div>
-                  <p id="purchase-status" role="status"></p>
-                  <div class="settings-privacy">
-                    ${button('adPrivacy', 'utility', 'Privacy options', 'ad-privacy')}
-                  </div>
-                </section>
-                ${androidBuild ? `<nav class="settings-legal" aria-label="Legal and support">
+                ${androidBuild ? `<div id="ad-privacy" class="settings-privacy" hidden>
+                  ${button('adPrivacy', 'utility', 'Privacy options')}
+                </div>
+                <nav class="settings-legal" aria-label="Legal and support">
                   <a href="${PRIVACY_URL}">Privacy Policy</a>
                   <a href="${TERMS_URL}">Terms of Service</a>
                   <a href="${SUPPORT_URL}">Support</a>
@@ -217,15 +208,9 @@ export class View {
     })
   }
 
-  monetization(state: MonetizationState) {
-    this.get('monetization').hidden = false
-    this.viewport.toggleAttribute('data-native-ad-loaded', Boolean(state.bannerLoaded))
-    const buy = this.get<HTMLButtonElement>('buy-ads')
-    buy.textContent = state.adFree ? 'Purchased' : state.pending ? 'Payment pending' : state.price ?? 'Unavailable'
-    buy.disabled = state.adFree || state.pending || state.busy || !state.price
-    this.get<HTMLButtonElement>('restore-ads').disabled = state.busy
+  adState(state: AdState) {
+    this.viewport.toggleAttribute('data-native-ad-loaded', state.bannerLoaded)
     this.get('ad-privacy').hidden = !state.privacyRequired
-    this.text('purchase-status', state.mock ? ['Test mode', state.message].filter(Boolean).join(' · ') : state.message)
   }
 
   get configuring() { return this.open }

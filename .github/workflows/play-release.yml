@@ -79,14 +79,7 @@ jobs:
           DROP_ADMOB_BANNER_ID: ${{ vars.DROP_ADMOB_BANNER_ID }}
           EXPECTED_ADMOB_APP_ID: ${{ inputs.expected_admob_app_id }}
           EXPECTED_ADMOB_BANNER_ID: ${{ inputs.expected_admob_banner_id }}
-          BILLING_CONFIGURED: ${{ vars.DROP_PLAY_BILLING_PUBLIC_KEY != '' }}
-        run: |
-          bash scripts/android/verify-upload-config.sh
-          if [[ "$BILLING_CONFIGURED" == true ]]; then
-            echo 'A Play Billing public key is configured. Its format is checked by the release build.'
-          else
-            echo 'The Play Billing public key is still required to build the AAB.'
-          fi
+        run: bash scripts/android/verify-upload-config.sh
       - uses: actions/setup-node@v7.2.0
         if: inputs.operation == 'bundle'
         with:
@@ -114,7 +107,6 @@ jobs:
           DROP_ANDROID_DEBUG_CERT_SHA256: ${{ vars.DROP_ANDROID_DEBUG_CERT_SHA256 }}
           DROP_ADMOB_APP_ID: ${{ vars.DROP_ADMOB_APP_ID }}
           DROP_ADMOB_BANNER_ID: ${{ vars.DROP_ADMOB_BANNER_ID }}
-          DROP_PLAY_BILLING_PUBLIC_KEY: ${{ vars.DROP_PLAY_BILLING_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           : "${DROP_ANDROID_UPLOAD_KEYSTORE_B64:?Configure the Play upload keystore}"
@@ -123,7 +115,6 @@ jobs:
           : "${DROP_ANDROID_UPLOAD_KEY_PASSWORD:?Configure the Play upload key password}"
           : "${DROP_ADMOB_APP_ID:?Configure the verified AdMob App ID}"
           : "${DROP_ADMOB_BANNER_ID:?Configure the verified AdMob banner ID}"
-          : "${DROP_PLAY_BILLING_PUBLIC_KEY:?Configure the Play Billing RSA public key}"
           [[ "$DROP_ANDROID_UPLOAD_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || {
             echo 'Configure the Play upload certificate SHA-256 pin.'; exit 1;
           }
@@ -135,7 +126,6 @@ jobs:
           unset DROP_ANDROID_UPLOAD_KEYSTORE_B64
           export ORG_GRADLE_PROJECT_dropAdMobAppId="$DROP_ADMOB_APP_ID"
           export ORG_GRADLE_PROJECT_dropAdMobBannerId="$DROP_ADMOB_BANNER_ID"
-          export ORG_GRADLE_PROJECT_dropPlayBillingPublicKey="$DROP_PLAY_BILLING_PUBLIC_KEY"
           (cd android && ./gradlew --no-daemon :app:bundleRelease)
           version=$(node -p 'require("./android-release.json").version')
           artifact="DROP-$version-${GITHUB_SHA:0:7}-play"

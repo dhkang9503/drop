@@ -207,13 +207,7 @@ button:active { transform: translateY(1px); }
 .settings-card:has(.settings-legal) .settings-body {
   min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; gap: 5px;
 }
-.settings-purchase { border-top: 1px solid #ffefd327; padding-top: 7px; text-align: left; }
-.settings-purchase h3 { margin: 0; font-size: 14px; }
-.settings-purchase p { margin: 4px 0 6px; color: var(--soft); font-size: 11px; }
-.settings-purchase button:disabled { opacity: .55; cursor: default; }
-.settings-purchase [role="status"]:empty { display: none; }
-.settings-card #restore-ads { white-space: nowrap; font-size: 11px; padding-inline: 5px; }
-.settings-privacy { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.settings-privacy { text-align: left; }
 .settings-privacy .utility { width: auto; padding-inline: 4px; font-size: 11px; }
 .settings-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 3px; border-top: 1px solid #ffefd327; }
 .settings-legal a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 4px; color: var(--soft); font-size: 11px; touch-action: pan-y; }
