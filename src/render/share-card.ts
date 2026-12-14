@@ -1,6 +1,5 @@
 import { blockUnit } from '../ui/messages'
 import { type Block, WIDTH, topOf } from '../engine/rules'
-import { SHARE_ADDRESS } from '../share-link'
 import { paintAtmospherics, paintBackground } from './background'
 import { paintBlock } from './block'
 import { sceneryAt } from './scenery'
@@ -112,7 +111,6 @@ export function paintShareCard(c: CanvasRenderingContext2D, result: ShareResult)
   text(c, 'BEST STREAK', 259, 367, 10, 730, SOFT, 1.2)
   text(c, String(result.maxStreak), 259, 387, 19, 800, CREAM)
   text(c, 'HOW HIGH CAN YOU GO?', WIDTH / 2, 409, 10, 760, SOFT, 1.8)
-  text(c, SHARE_ADDRESS, WIDTH / 2, 432, 17, 680, CREAM, 0, WIDTH - INSET * 2)
 }
 
 export async function resultImage(result: ShareResult) {

@@ -59,7 +59,7 @@ test('exports offline 4:5 cards across all landscapes with the real tower and re
       }) : undefined
       return { width, height, type: file.type, name: file.name, signature, blocksVisible, encoded,
         brand: count(18, 12, 100, 35, cream), score: count(19, 50, 150, 58, cream),
-        environment: count(20, 111, 210, 23, gold), address: count(32, 414, 296, 23, cream),
+        environment: count(20, 111, 210, 23, gold), footerText: count(32, 414, 296, 23, cream),
         newBest: count(225, 22, 115, 20, gold) }
     }
   })
@@ -72,7 +72,7 @@ test('exports offline 4:5 cards across all landscapes with the real tower and re
     expect(card.brand).toBeGreaterThan(340)
     expect(card.score).toBeGreaterThan(500)
     expect(card.environment).toBeGreaterThan(250)
-    expect(card.address).toBeGreaterThan(900)
+    expect(card.footerText).toBe(0)
     if (target === 30 || target === 215) expect(card.newBest).toBeGreaterThan(220)
     else expect(card.newBest).toBe(0)
     expect(card.blocksVisible, `colored blocks at ${target}`).toBeGreaterThanOrEqual(Math.ceil(target * .97))
