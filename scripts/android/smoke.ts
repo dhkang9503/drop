@@ -301,7 +301,7 @@ try {
     const gauge = (await timer.boundingBox())!
     const tip = (await instruction.boundingBox())!
     expect(tip.y).toBeGreaterThan(gauge.y + gauge.height)
-    writeFileSync(`${output}/first-aim-timer.png`, adb('exec-out', 'screencap', '-p'))
+    await page.screenshot({ path: `${output}/first-aim-timer.png`, scale: 'css' })
   }
   advancePlan()
   await aim(page, 180)
