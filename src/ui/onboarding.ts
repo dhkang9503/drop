@@ -40,6 +40,8 @@ export class Onboarding {
       consumeWindTutorial()
     }
     const gesture = block?.n === 1
+    const timer = game.session.grace && block?.n === 2 ? game.aimTimer : undefined
+    const announceTimer = timer && timer.remaining < timer.limit
     const moved = this.movedAt !== undefined
     const leaving = gesture && this.movedAt !== undefined && game.time - this.movedAt < 160
     const announceWind = Boolean(block?.flight?.wind && this.windBlock === block.n && game.phaseTime < 1750)
@@ -47,7 +49,7 @@ export class Onboarding {
     this.arrows.toggleAttribute('data-leaving', leaving)
     this.finger.toggleAttribute('hidden', !(gesture && moved))
     const message = gesture ? moved ? m.drop : m.swipe
-      : announceWind ? m.wind : ''
+      : announceTimer ? m.aimCountdown : announceWind ? m.wind : ''
     this.message.toggleAttribute('hidden', !message)
     if (this.message.textContent !== message) this.message.textContent = message
     if (gesture && block) {
