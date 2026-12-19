@@ -265,7 +265,7 @@ try {
   await expect(instruction).toHaveText('Swipe to move')
   if (!earlier) {
     await expect(timerTip).toBeVisible()
-    await expect(timerTip).toHaveText('The block drops when aim time hits 0.')
+    await expect(timerTip).toHaveText('The block drops when the bar is empty.')
     const gauge = (await timer.boundingBox())!
     const tip = (await timerTip.boundingBox())!
     const gesture = (await instruction.boundingBox())!

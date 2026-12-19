@@ -21,7 +21,7 @@ test('teaches each first block and holds the timer only on the first play', asyn
   await expect(arrows.locator('i').last()).toBeVisible()
   await expect(message).toHaveText('밀어서 움직이세요')
   await expect(timerTip).toBeVisible()
-  await expect(timerTip).toHaveText('조준 시간이 0이면 자동으로 떨어져요.')
+  await expect(timerTip).toHaveText('바가 비면 블록이 자동으로 떨어져요.')
   await expect(timer).toHaveAttribute('aria-valuenow', '6000')
   await page.waitForTimeout(6250)
   await expect(timer).toHaveAttribute('data-band', 'ready')
