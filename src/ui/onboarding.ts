@@ -7,6 +7,7 @@ export class Onboarding {
   private readonly arrows: HTMLElement
   private readonly finger: HTMLElement
   private readonly message: HTMLElement
+  private readonly timerTip: HTMLElement
   private movedAt?: number
   private windBlock?: number
 
@@ -22,8 +23,14 @@ export class Onboarding {
     this.message = document.createElement('p')
     this.message.id = 'aim-instruction'
     this.message.setAttribute('role', 'status')
-    for (const cue of [this.arrows, this.finger, this.message]) cue.hidden = true
-    hud.append(this.arrows, this.finger, this.message)
+    this.timerTip = document.createElement('p')
+    this.timerTip.id = 'aim-timer-tip'
+    this.timerTip.textContent = m.aimCountdown
+    const tips = document.createElement('div')
+    tips.className = 'aim-tips'
+    for (const cue of [this.arrows, this.finger, this.message, this.timerTip]) cue.hidden = true
+    tips.append(this.timerTip, this.message)
+    hud.append(this.arrows, this.finger, tips)
   }
 
   start() {
@@ -40,16 +47,15 @@ export class Onboarding {
       consumeWindTutorial()
     }
     const gesture = block?.n === 1
-    const timer = game.session.grace && block?.n === 2 ? game.aimTimer : undefined
-    const announceTimer = timer && timer.remaining < timer.limit
     const moved = this.movedAt !== undefined
     const leaving = gesture && this.movedAt !== undefined && game.time - this.movedAt < 160
     const announceWind = Boolean(block?.flight?.wind && this.windBlock === block.n && game.phaseTime < 1750)
     this.arrows.toggleAttribute('hidden', !(gesture && (!moved || leaving)))
     this.arrows.toggleAttribute('data-leaving', leaving)
     this.finger.toggleAttribute('hidden', !(gesture && moved))
+    this.timerTip.hidden = !gesture || !game.aimTimer
     const message = gesture ? moved ? m.drop : m.swipe
-      : announceTimer ? m.aimCountdown : announceWind ? m.wind : ''
+      : announceWind ? m.wind : ''
     this.message.toggleAttribute('hidden', !message)
     if (this.message.textContent !== message) this.message.textContent = message
     if (gesture && block) {

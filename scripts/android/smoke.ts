@@ -260,7 +260,18 @@ try {
   }, seed)
   await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
   const instruction = page.locator('#aim-instruction')
+  const timer = page.locator('#aim-timer')
+  const timerTip = page.locator('#aim-timer-tip')
   await expect(instruction).toHaveText('Swipe to move')
+  if (!earlier) {
+    await expect(timerTip).toBeVisible()
+    await expect(timerTip).toHaveText('The bar shows time left to aim, and the block drops automatically at zero.')
+    const gauge = (await timer.boundingBox())!
+    const tip = (await timerTip.boundingBox())!
+    const gesture = (await instruction.boundingBox())!
+    expect(tip.y).toBeGreaterThan(gauge.y + gauge.height)
+    expect(gesture.y).toBeGreaterThan(tip.y + tip.height)
+  }
   await captureStoreScreen(page, '02-swipe-to-move')
   shell('input', 'keyevent', '3')
   shell('am', 'start', '-W', '-n', component)
@@ -285,23 +296,14 @@ try {
 
   await swipe(page, 35)
   await expect(instruction).toHaveText('Tap to drop')
+  if (!earlier) await expect(timerTip).toBeVisible()
   await expect.poll(() => activeCenter(page, 1)).toBeCloseTo(215, 0)
   await captureStoreScreen(page, '03-tap-to-drop')
   await swipe(page, -35)
   await expect.poll(() => activeCenter(page, 1)).toBeCloseTo(180, 0)
   await drop(page)
   await expect(page.locator('#score')).toHaveText('1')
-  const timer = page.locator('#aim-timer')
-  if (!earlier) {
-    await expect(instruction).toBeVisible()
-    await expect(instruction).toHaveText('The bar shows time left to aim, and the block drops automatically at zero.')
-    await expect(page.locator('#aim-arrows')).toBeHidden()
-    await expect(page.locator('#aim-finger')).toBeHidden()
-    expect(await timer.evaluate(node => parseFloat(node.style.getPropertyValue('--timer-spent')))).toBeGreaterThan(0)
-    const gauge = (await timer.boundingBox())!
-    const tip = (await instruction.boundingBox())!
-    expect(tip.y).toBeGreaterThan(gauge.y + gauge.height)
-  }
+  await expect(timerTip).toBeHidden()
   advancePlan()
   await aim(page, 180)
   const bonus = await page.evaluateHandle(() => {
@@ -310,13 +312,7 @@ try {
     new MutationObserver(() => { seen.visible ||= !tag.hasAttribute('hidden') }).observe(tag, { attributes: true })
     return seen
   })
-  if (earlier) await drop(page)
-  else {
-    // Leave the aligned second block untouched and watch the engine's timeout flash.
-    await page.waitForFunction(() => document.querySelector('#aim-timer')?.getAttribute('data-band') === 'spent',
-      undefined, { timeout: 8000 })
-    await expect(instruction).toBeHidden()
-  }
+  await drop(page)
   await expect(page.locator('#score')).toHaveText('2')
   if (captureStore) {
     await expect(page.locator('#feedback')).toBeVisible()
@@ -398,7 +394,14 @@ try {
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeHidden()
   await tap(page, page.getByRole('button', { name: 'PLAY', exact: true }))
   planned.start({ seed, mode: 'normal', pressure: 'standard' })
-  await drop(page)
+  if (earlier) await drop(page)
+  else {
+    await expect(timerTip).toBeVisible()
+    // The first block is timed on repeat plays. Leave it untouched to observe the automatic drop.
+    await page.waitForFunction(() => document.querySelector('#aim-timer')?.getAttribute('data-band') === 'spent',
+      undefined, { timeout: 8000 })
+    await expect(timerTip).toBeHidden()
+  }
   await expect(page.locator('#score')).toHaveText('1')
   advancePlan()
   await aim(page, 295)
@@ -450,6 +453,7 @@ try {
   }, seed)
   await tap(restarted, restarted.getByRole('button', { name: 'PLAY', exact: true }))
   planned.start({ seed, mode: 'normal', pressure: 'standard' })
+  await expect(restarted.locator('#aim-timer-tip')).toBeVisible()
   await drop(restarted)
   await expect(restarted.locator('#score')).toHaveText('1')
   advancePlan()

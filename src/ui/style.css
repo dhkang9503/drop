@@ -174,8 +174,13 @@ button:active { transform: translateY(1px); }
   border: 1px solid #ffeac7; border-radius: 50%; opacity: .56;
   animation: aim-tap 1.2s ease-out infinite;
 }
-#aim-instruction {
-  position: absolute; top: 107px; left: 50%; translate: -50%; width: max-content; max-width: 280px;
+.aim-tips {
+  position: absolute; top: 107px; left: 50%; translate: -50%; width: 280px;
+  display: grid; justify-items: center; gap: 6px;
+}
+.aim-tips:has(#aim-timer-tip:not([hidden])) { top: 92px; }
+.aim-tips p {
+  max-width: 100%;
   margin: 0; padding: 5px 10px; border-radius: 7px; background: #2d233bcb;
   color: #fff2db; text-align: center; font-size: 13px; line-height: 1.35;
 }
